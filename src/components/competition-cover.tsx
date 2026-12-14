@@ -11,10 +11,14 @@ const sourceInitials = {
   drivendata: "DD",
   aicrowd: "AC",
   mlh: "MLH",
+  hackclub: "HC",
+  devevents: "DE",
+  halokampus: "HK",
   zindi: "ZD",
   codabench: "CB",
   codalab: "CL",
   devpost: "DP",
+  tensorhack: "TH",
   manual: "YOU",
 };
 

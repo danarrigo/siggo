@@ -19,10 +19,14 @@ const sourceNames = {
   drivendata: "DrivenData",
   aicrowd: "AIcrowd",
   mlh: "MLH",
+  hackclub: "Hack Club",
+  devevents: "dev.events",
+  halokampus: "HaloKampus",
   zindi: "Zindi",
   codabench: "Codabench",
   codalab: "CodaLab",
   devpost: "Devpost",
+  tensorhack: "TensorHack",
   manual: "Added by you",
 };
 const categoryNames = {

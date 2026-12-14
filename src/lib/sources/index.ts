@@ -8,10 +8,24 @@ import {
   isActive,
   preserveDiscoveryDates,
 } from "../model";
-import { parseAIcrowd, parseDrivenData, parseEvalAI, parseKaggle, parseMLH } from "./parsers";
+import {
+  parseAIcrowd,
+  parseDevEvents,
+  parseDrivenData,
+  parseEvalAI,
+  parseHackClub,
+  parseHaloKampus,
+  parseKaggle,
+  parseMLH,
+} from "./parsers";
 import { collectCodabench } from "./codabench";
 import { collectZindi } from "./zindi";
-import { collectDevpost } from "./devpost";
+import {
+  collectDevpost,
+  collectTensorHack,
+  fetchTensorHackBoard,
+  type TensorHackBoardFetch,
+} from "./devpost";
 import { request, sourceFailure } from "./request";
 
 // Seeded by the public cache reader so local previews can retain data through a provider outage.
@@ -62,6 +76,28 @@ export const sourceDefinitions: {
     note: "Current MLH season's published upcoming and ongoing hackathons. Not all hackathons worldwide.",
   },
   {
+    id: "hackclub",
+    name: "Hack Club",
+    url: "https://hackathons.hackclub.com/",
+    note: "Official public JSON API for upcoming student hackathons. Event dates are not submission or registration cutoffs.",
+    attribution: {
+      name: "Hack Club Hackathons",
+      url: "https://hackathons.hackclub.com/",
+    },
+  },
+  {
+    id: "devevents",
+    name: "dev.events",
+    url: "https://dev.events/hackathons",
+    note: "Public hackathon directory metadata (JSON-LD). Event dates are not submission or registration cutoffs.",
+  },
+  {
+    id: "halokampus",
+    name: "HaloKampus",
+    url: "https://www.halokampus.net/lomba",
+    note: "Public Indonesian competition directory. Listed deadlines are date-only cutoffs; verify official guidebooks for rules and exact times.",
+  },
+  {
     id: "zindi",
     name: "Zindi",
     url: "https://zindi.world/competitions",
@@ -90,6 +126,12 @@ export const sourceDefinitions: {
       name: "MLContests open calendar (GPL-3.0)",
       url: "https://github.com/mlcontests/mlcontests.github.io",
     },
+  },
+  {
+    id: "tensorhack",
+    name: "TensorHack",
+    url: "https://tensorhack.com/hackathons",
+    note: "Public non-Devpost hackathon board metadata shared with the Devpost read (Luma, Unstop, Devfolio, Eventbrite, HackQuest, etc.). TensorHack permission is assumed, not confirmed. Listed cutoffs have unverified deadline types.",
   },
 ];
 
@@ -191,6 +233,17 @@ export async function collectCatalog(
       undefined,
       budget,
     ).then((response) => response.json()));
+  let tensorHackBoard: Promise<TensorHackBoardFetch> | undefined;
+  const sharedTensorHackBoard = () => {
+    if (!tensorHackBoard) {
+      const old = previous ?? lastPublicCatalog;
+      const retryAt =
+        old?.sources.find((source) => source.id === "devpost")?.retryAt ??
+        old?.sources.find((source) => source.id === "tensorhack")?.retryAt;
+      tensorHackBoard = fetchTensorHackBoard(budget, retryAt);
+    }
+    return tensorHackBoard;
+  };
   const year = new Date().getUTCFullYear() + (new Date().getUTCMonth() >= 6 ? 1 : 0);
   const results = await Promise.all(
     sourceDefinitions.map(async (source) => {
@@ -303,6 +356,7 @@ export async function collectCatalog(
               budget,
               calendarData,
               () => previous ?? lastPublicCatalog,
+              sharedTensorHackBoard,
             );
             items = deduplicate(result.items.filter((item) => isActive(item)));
             return {
@@ -326,6 +380,55 @@ export async function collectCatalog(
               },
             };
           }
+          case "tensorhack": {
+            const result = await collectTensorHack(
+              checkedAt,
+              budget,
+              () => previous ?? lastPublicCatalog,
+              sharedTensorHackBoard,
+            );
+            items = deduplicate(result.items.filter((item) => isActive(item)));
+            return {
+              items,
+              status: {
+                ...status,
+                count: items.length,
+                state: result.available ? ("partial" as const) : ("unavailable" as const),
+                collectionMode: result.collectionMode,
+                ...(result.retryAt ? { retryAt: result.retryAt } : {}),
+                lastSuccessAt: result.available
+                  ? checkedAt
+                  : ((previous ?? lastPublicCatalog)?.sources.find(
+                      (source) => source.id === "tensorhack",
+                    )?.lastSuccessAt ?? null),
+                note: `${status.note} ${result.note}`,
+              },
+            };
+          }
+          case "hackclub":
+            items = parseHackClub(
+              await (
+                await request(
+                  "https://hackathons.hackclub.com/api/events/upcoming/",
+                  undefined,
+                  budget,
+                )
+              ).json(),
+              checkedAt,
+            );
+            break;
+          case "devevents":
+            items = parseDevEvents(
+              await (await request(source.url, undefined, budget)).text(),
+              checkedAt,
+            );
+            break;
+          case "halokampus":
+            items = parseHaloKampus(
+              await (await request(source.url, undefined, budget)).text(),
+              checkedAt,
+            );
+            break;
           case "mlh":
             status.url = `https://www.mlh.com/seasons/${year}/events`;
             status.note = `${year} MLH season only. Event end dates are not submission or registration deadlines.`;

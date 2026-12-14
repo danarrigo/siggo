@@ -493,10 +493,13 @@ export function parseOpenCalendar(
   return { items, candidates: [...candidates] };
 }
 
-function tensorHackListing(value: string) {
+function tensorHackListing(value: string, devpostOnly = true) {
   try {
     const target = new URL(value, "https://tensorhack.com");
-    const id = target.pathname.match(/^\/hackathons\/(devpost-[a-z0-9-]+)$/)?.[1];
+    const pattern = devpostOnly
+      ? /^\/hackathons\/(devpost-[a-z0-9-]+)$/
+      : /^\/hackathons\/([a-z0-9-]+)$/;
+    const id = target.pathname.match(pattern)?.[1];
     return target.origin === "https://tensorhack.com" &&
       !target.username &&
       !target.password &&
@@ -505,6 +508,26 @@ function tensorHackListing(value: string) {
       id
       ? { id, url: target.toString() }
       : null;
+  } catch {
+    return null;
+  }
+}
+
+function externalEventLink(value: string) {
+  try {
+    const target = new URL(value);
+    if (
+      target.protocol !== "https:" ||
+      target.username ||
+      target.password ||
+      target.port ||
+      target.hostname === "devpost.com" ||
+      target.hostname.endsWith(".devpost.com")
+    )
+      return null;
+    target.search = "";
+    target.hash = "";
+    return target.toString();
   } catch {
     return null;
   }
@@ -547,13 +570,28 @@ const tensorHackRow = z.object({
   deadline: z.union([z.iso.date(), z.literal("OPEN"), z.literal("TBA")]).nullish(),
 });
 
-export function parseTensorHack(html: string, checkedAt: string) {
+const tensorHackAnyRow = z.object({
+  id: z
+    .string()
+    .regex(/^[a-z0-9-]+$/)
+    .max(200),
+  name: z.string().trim().min(1).max(500),
+  org: z.string().trim().max(200).nullish(),
+  deadline: z.union([z.iso.date(), z.literal("OPEN"), z.literal("TBA")]).nullish(),
+  mode: z.string().nullish(),
+  location: z.string().trim().max(200).nullish(),
+  tags: z.array(z.string().max(100)).max(40).nullish(),
+});
+
+const tensorHackDirectPrefixes = ["devpost-", "mlh-", "kaggle-", "hackclub-"] as const;
+
+function extractTensorHackBoard(html: string, devpostOnly: boolean) {
   if (html.length > 2_000_000) throw new Error("TensorHack page exceeds size limit");
   const $ = load(html);
   if (!/hackathon/i.test($("h1").text())) throw new Error("TensorHack directory structure changed");
   const listings = new Map<string, string>();
   $("a[href]").each((_, element) => {
-    const listing = tensorHackListing($(element).attr("href") ?? "");
+    const listing = tensorHackListing($(element).attr("href") ?? "", devpostOnly);
     if (listing) listings.set(listing.id, listing.url);
   });
   const official = new Map<string, string>();
@@ -579,8 +617,10 @@ export function parseTensorHack(html: string, checkedAt: string) {
           .object({ item: z.object({ url: z.string(), significantLink: z.string() }) })
           .safeParse(entry);
         if (!ref.success) continue;
-        const listing = tensorHackListing(ref.data.item.url);
-        const destination = devpostEventLink(ref.data.item.significantLink);
+        const listing = tensorHackListing(ref.data.item.url, devpostOnly);
+        const destination = devpostOnly
+          ? devpostEventLink(ref.data.item.significantLink)
+          : externalEventLink(ref.data.item.significantLink);
         if (listing && destination && listings.has(listing.id))
           official.set(listing.id, destination);
       }
@@ -627,6 +667,11 @@ export function parseTensorHack(html: string, checkedAt: string) {
   }
   if (!collection || !rows || rows.length > 10_000)
     throw new Error("TensorHack listing data changed");
+  return { listings, official, rows };
+}
+
+export function parseTensorHack(html: string, checkedAt: string) {
+  const { listings, official, rows } = extractTensorHackBoard(html, true);
   const items = new Map<string, Competition>();
   let skipped = 0;
   for (const raw of rows) {
@@ -657,6 +702,55 @@ export function parseTensorHack(html: string, checkedAt: string) {
         "Devpost-listed opportunity discovered through TensorHack. Verify the official rules and timeline before entering.",
       category: "Hackathon",
       organizer: "Check organizer rules",
+      image: null,
+    });
+    items.set(item.id, item);
+  }
+  return { items: [...items.values()], skipped };
+}
+
+export function parseTensorHackOther(html: string, checkedAt: string) {
+  const { listings, official, rows } = extractTensorHackBoard(html, false);
+  const items = new Map<string, Competition>();
+  let skipped = 0;
+  for (const raw of rows) {
+    if (!raw || typeof raw !== "object" || !("id" in raw) || typeof raw.id !== "string") continue;
+    const id = raw.id;
+    if (tensorHackDirectPrefixes.some((prefix) => id.startsWith(prefix))) continue;
+    const parsed = tensorHackAnyRow.safeParse(raw);
+    if (!parsed.success || !listings.has(id)) {
+      skipped++;
+      continue;
+    }
+    const row = parsed.data;
+    const listing = listings.get(row.id)!;
+    const deadline =
+      row.deadline && z.iso.date().safeParse(row.deadline).success ? row.deadline : null;
+    const mode = row.mode?.toUpperCase();
+    const participation =
+      mode === "ONLINE"
+        ? "Online"
+        : mode === "IN-PERSON" || mode === "OFFLINE"
+          ? "In person"
+          : mode === "HYBRID"
+            ? "Hybrid"
+            : "Check format";
+    const item = competitionSchema.parse({
+      ...base("tensorhack", row.id, checkedAt),
+      title: row.name.replace(/\s+/g, " ").trim(),
+      url: official.get(row.id) ?? listing,
+      metadataSource: { name: "TensorHack", url: listing },
+      listedDeadline: deadline,
+      description:
+        "Hackathon discovered through TensorHack. Verify the official rules, dates, and eligibility before entering.",
+      category: "Hackathon",
+      tags: (row.tags ?? [])
+        .map((tag) => tag.trim())
+        .filter((tag) => tag && tag !== "EVENT-DATE")
+        .slice(0, 40),
+      organizer: row.org || "Check organizer rules",
+      participation,
+      location: row.location || (participation === "Online" ? "Online" : "Check organizer rules"),
       image: null,
     });
     items.set(item.id, item);
@@ -826,4 +920,332 @@ export function parseAIcrowd(html: string, checkedAt: string) {
     );
   });
   return { items, empty: cards.length === 0 };
+}
+
+const hackClubRow = z.object({
+  id: z.string().min(1).max(120),
+  name: z.string().trim().min(1).max(500),
+  website: z.string().nullish(),
+  start: z.string().nullish(),
+  end: z.string().nullish(),
+  city: z.string().nullish(),
+  state: z.string().nullish(),
+  country: z.string().nullish(),
+  virtual: z.boolean().nullish(),
+  hybrid: z.boolean().nullish(),
+  apac: z.boolean().nullish(),
+  mlhAssociated: z.boolean().nullish(),
+});
+
+export function parseHackClub(data: unknown, checkedAt: string) {
+  const rows = z.array(hackClubRow).parse(data);
+  const items: Competition[] = [];
+  for (const item of rows) {
+    let destination: string;
+    try {
+      destination = item.website ? url(item.website, "https://hackathons.hackclub.com") : "";
+    } catch {
+      continue;
+    }
+    if (!destination) continue;
+    const participation = item.hybrid
+      ? "Hybrid"
+      : item.virtual
+        ? "Online"
+        : item.city || item.country
+          ? "In person"
+          : "Check format";
+    const place = [item.city, item.state, item.country].filter(Boolean).join(", ");
+    const location = place || (participation === "Online" ? "Online" : "Check organizer rules");
+    const tags = [
+      "hackathon",
+      "high-school",
+      ...(item.apac ? ["APAC"] : []),
+      ...(item.mlhAssociated ? ["MLH"] : []),
+    ];
+    items.push(
+      competitionSchema.parse({
+        ...base("hackclub", item.id, checkedAt),
+        title: text(item.name),
+        url: destination,
+        description: `Student hackathon listed on Hack Club Hackathons (${location}). Event dates are not registration or submission cutoffs.`,
+        category: "Hackathon",
+        tags,
+        organizer: "Hack Club community",
+        opensAt: iso(item.start),
+        eventEndsAt: iso(item.end),
+        participation,
+        location,
+        eligibility:
+          "Primarily high school student hackathons; verify age and country eligibility with the organizer.",
+        metadataSource: {
+          name: "Hack Club Hackathons",
+          url: "https://hackathons.hackclub.com/",
+        },
+        image: null,
+      }),
+    );
+  }
+  return items;
+}
+
+const devEventsJsonLd = z.object({
+  "@type": z.union([z.string(), z.array(z.string())]),
+  name: z.string().trim().min(1).max(500),
+  url: z.string(),
+  description: z.string().nullish(),
+  startDate: z.string().nullish(),
+  endDate: z.string().nullish(),
+  eventAttendanceMode: z.string().nullish(),
+  location: z
+    .union([
+      z.string(),
+      z.object({
+        name: z.string().nullish(),
+        address: z
+          .union([
+            z.string(),
+            z.object({
+              addressLocality: z.string().nullish(),
+              addressCountry: z.string().nullish(),
+            }),
+          ])
+          .nullish(),
+      }),
+    ])
+    .nullish(),
+  organizer: z.union([z.string(), z.object({ name: z.string().nullish() })]).nullish(),
+});
+
+export function parseDevEvents(html: string, checkedAt: string) {
+  const $ = load(html);
+  const items = new Map<string, Competition>();
+  let recognized = 0;
+  $("script[type='application/ld+json']").each((_, element) => {
+    let raw: unknown;
+    try {
+      raw = JSON.parse($(element).text());
+    } catch {
+      return;
+    }
+    for (const candidate of Array.isArray(raw) ? raw : [raw]) {
+      const parsed = devEventsJsonLd.safeParse(candidate);
+      if (!parsed.success) continue;
+      recognized++;
+      const event = parsed.data;
+      let destination: URL;
+      try {
+        destination = new URL(url(event.url, "https://dev.events"));
+      } catch {
+        continue;
+      }
+      // Exclude external sponsored ads and promoted courses that are not hackathon listings.
+      if (
+        destination.origin !== "https://dev.events" ||
+        /^\/courses\//i.test(destination.pathname) ||
+        /\bmasterclass\b/i.test(event.name)
+      )
+        continue;
+      const slug = destination.pathname.replace(/^\/+|\/+$/g, "");
+      if (!slug) continue;
+      const mode = event.eventAttendanceMode ?? "";
+      const participation = /OnlineEventAttendanceMode/i.test(mode)
+        ? "Online"
+        : /OfflineEventAttendanceMode/i.test(mode)
+          ? "In person"
+          : /MixedEventAttendanceMode/i.test(mode)
+            ? "Hybrid"
+            : "Check format";
+      const loc =
+        typeof event.location === "string"
+          ? event.location
+          : event.location?.name ||
+            (typeof event.location?.address === "string"
+              ? event.location.address
+              : [event.location?.address?.addressLocality, event.location?.address?.addressCountry]
+                  .filter(Boolean)
+                  .join(", "));
+      const organizer =
+        typeof event.organizer === "string"
+          ? event.organizer
+          : event.organizer?.name || "Check organizer rules";
+      const opensAt =
+        iso(event.startDate) ??
+        (event.startDate && z.iso.date().safeParse(event.startDate).success
+          ? event.startDate
+          : null);
+      const eventEndsAt =
+        iso(event.endDate) ??
+        (event.endDate && z.iso.date().safeParse(event.endDate).success ? event.endDate : null);
+      const item = competitionSchema.parse({
+        ...base("devevents", slug, checkedAt),
+        title: text(event.name),
+        url: destination.toString(),
+        description: (
+          text(event.description ?? "") ||
+          "Hackathon listed on dev.events. Check the official event page for rules, registration, and submission cutoffs."
+        ).slice(0, 700),
+        category: "Hackathon",
+        tags: ["hackathon"],
+        organizer: text(organizer) || "Check organizer rules",
+        opensAt,
+        eventEndsAt,
+        participation,
+        location:
+          text(loc || "") || (participation === "Online" ? "Online" : "Check organizer rules"),
+        image: null,
+      });
+      items.set(item.id, item);
+    }
+  });
+  if (!recognized) throw new Error("dev.events listing structure changed");
+  return [...items.values()];
+}
+
+const indonesianMonths: Record<string, number> = {
+  jan: 1,
+  januari: 1,
+  feb: 2,
+  februari: 2,
+  mar: 3,
+  maret: 3,
+  apr: 4,
+  april: 4,
+  mei: 5,
+  may: 5,
+  jun: 6,
+  juni: 6,
+  jul: 7,
+  juli: 7,
+  agu: 8,
+  agt: 8,
+  agustus: 8,
+  aug: 8,
+  sep: 9,
+  sept: 9,
+  september: 9,
+  okt: 10,
+  oktober: 10,
+  oct: 10,
+  nov: 11,
+  november: 11,
+  des: 12,
+  desember: 12,
+  dec: 12,
+};
+
+function indonesianDate(value: string) {
+  const match = value
+    .replace(/\s+/g, " ")
+    .trim()
+    .match(/(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})/);
+  if (!match) return null;
+  const month = indonesianMonths[match[2].toLowerCase()];
+  if (!month) return null;
+  const date = `${match[3]}-${String(month).padStart(2, "0")}-${match[1].padStart(2, "0")}`;
+  return z.iso.date().safeParse(date).success ? date : null;
+}
+
+export function parseHaloKampus(html: string, checkedAt: string) {
+  const $ = load(html);
+  const links = $("a.ttl[href^='/lomba/']");
+  if (!links.length && !/0\s+lomba/i.test($.text()))
+    throw new Error("HaloKampus listing structure changed");
+  const items = new Map<string, Competition>();
+  links.each((_, element) => {
+    const link = $(element);
+    const href = link.attr("href") ?? "";
+    const slug = href.match(/^\/lomba\/([a-z0-9-]+)$/)?.[1];
+    if (!slug) return;
+    const title = link.text().replace(/\s+/g, " ").trim();
+    if (!title) return;
+    const card = link.closest("article, li, div").parent().closest("article, li, div");
+    const root = card.length ? card : link.parent().parent();
+    const metaText = link.parent().next("div").text().replace(/\s+/g, " ").trim();
+    const metaParts = metaText
+      .split("·")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    const organizer = metaParts[0] || "Indonesian organizer";
+    const detailText = metaParts.slice(1).join(" · ");
+    const fields = new Map<string, string>();
+    root.find("span").each((__, span) => {
+      const label = $(span).children("span.text-muted").first().text().trim().toLowerCase();
+      const val = $(span).children("strong").first().text().replace(/\s+/g, " ").trim();
+      if (label && val) fields.set(label, val);
+    });
+    const biaya = fields.get("biaya") ?? "";
+    const entryFee =
+      /^gratis\b/i.test(biaya) && !/rp\s*\d|berbayar/i.test(biaya)
+        ? "Free"
+        : /rp\s*\d|berbayar|\$/i.test(biaya)
+          ? "Paid"
+          : "Unknown";
+    const modeSource = `${metaText} ${root.text()}`;
+    const hasOnline = /\b(daring|online)\b/i.test(modeSource);
+    const hasOffline = /\b(luring|offline)\b/i.test(modeSource);
+    const participation =
+      /\bhybrid\b/i.test(modeSource) || (hasOnline && hasOffline)
+        ? "Hybrid"
+        : hasOnline
+          ? "Online"
+          : hasOffline
+            ? "In person"
+            : "Check format";
+    let deadline: string | null = null;
+    root.find("div").each((__, div) => {
+      if (deadline) return;
+      if ($(div).text().trim().toLowerCase() === "tenggat") {
+        const raw = $(div).next("div").text().trim();
+        deadline = indonesianDate(raw);
+      }
+    });
+    const combined = `${title} ${detailText}`;
+    const category =
+      /\b(ml|machine learning|data science|data analytics|ai|artificial intelligence|deep learning)\b/i.test(
+        combined,
+      )
+        ? "ML / Data science"
+        : /\b(kti|lkti|karya tulis|riset|research|ilmiah|olimpiade|mathematics|science|esai|essay)\b/i.test(
+              combined,
+            )
+          ? "Research challenge"
+          : "Hackathon";
+    const tingkat = fields.get("tingkat");
+    const peserta = fields.get("peserta");
+    const tags = [
+      "Indonesia",
+      ...(tingkat ? [tingkat] : []),
+      ...(entryFee === "Free" ? ["Gratis"] : []),
+    ].slice(0, 40);
+    const destination = `https://www.halokampus.net/lomba/${slug}`;
+    const item = competitionSchema.parse({
+      ...base("halokampus", slug, checkedAt),
+      title: title.slice(0, 500),
+      url: destination,
+      description: (
+        detailText ||
+        "Indonesian competition listed on HaloKampus. Check the official guidebook for rules, dates, and registration details."
+      ).slice(0, 700),
+      category,
+      tags,
+      organizer: organizer.slice(0, 200),
+      listedDeadline: deadline,
+      participation,
+      location:
+        participation === "Online"
+          ? "Online (Indonesia)"
+          : detailText.match(/\bdi\s+([^·,]+)/i)?.[1]?.trim()
+            ? `${detailText.match(/\bdi\s+([^·,]+)/i)![1].trim()}, Indonesia`
+            : "Indonesia",
+      entryFee,
+      eligibility: peserta
+        ? `${peserta}. Verify official rules and eligibility on HaloKampus.`
+        : "Indonesian competition; verify student/general eligibility with the organizer.",
+      metadataSource: { name: "HaloKampus", url: destination },
+      image: null,
+    });
+    items.set(item.id, item);
+  });
+  return [...items.values()];
 }

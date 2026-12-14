@@ -6,11 +6,15 @@ export const sourceIds = [
   "drivendata",
   "aicrowd",
   "mlh",
+  "hackclub",
+  "devevents",
+  "halokampus",
   "zindi",
   "codabench",
   // Legacy identity for reading existing snapshots, not an active connector.
   "codalab",
   "devpost",
+  "tensorhack",
 ] as const;
 export type SourceId = (typeof sourceIds)[number];
 export const categories = ["ML / Data science", "Hackathon", "Research challenge"] as const;

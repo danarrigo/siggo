@@ -1,7 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import robotsParser from "robots-parser";
 import { canonicalUrl, deduplicate, isActive, type Catalog, type Competition } from "../model";
-import { parseOpenCalendar, parseTensorHack } from "./parsers";
+import { parseOpenCalendar, parseTensorHack, parseTensorHackOther } from "./parsers";
 import { request, SourceHttpError, sourceFailure, sourceUserAgent } from "./request";
 
 const directory = "https://tensorhack.com/hackathons";
@@ -43,19 +43,17 @@ async function publicText(response: Response, limit: number) {
   }
 }
 
-export async function collectDevpost(
-  checkedAt: string,
+export type TensorHackBoardFetch = {
+  html?: string;
+  failure?: unknown;
+  retryAt?: string;
+};
+
+export async function fetchTensorHackBoard(
   budget: AbortSignal,
-  calendarData: () => Promise<unknown>,
-  previous: () => Catalog | undefined,
-) {
-  const calendar = calendarData()
-    .then((data) => parseOpenCalendar(data, checkedAt, "devpost").items)
-    .catch(() => null);
-  const oldStatus = previous()?.sources.find((source) => source.id === "devpost");
-  let retryAt = oldStatus?.retryAt;
-  let parsed: ReturnType<typeof parseTensorHack> | undefined;
-  let failure: unknown;
+  existingRetryAt?: string,
+): Promise<TensorHackBoardFetch> {
+  let retryAt = existingRetryAt;
   try {
     if (retryAt && Date.parse(retryAt) > Date.now()) throw new Error("TensorHack retry pause");
     retryAt = undefined;
@@ -72,13 +70,35 @@ export async function collectDevpost(
     if (!Number.isFinite(interval) || interval > 90_000)
       throw new Error("TensorHack robots delay exceeds request budget");
     await delay(interval, undefined, { signal: budget });
-    parsed = parseTensorHack(
-      await publicText(await request(directory, undefined, budget), 2_000_000),
-      checkedAt,
-    );
+    const html = await publicText(await request(directory, undefined, budget), 2_000_000);
+    return { html };
   } catch (error) {
-    failure = error;
     if (error instanceof SourceHttpError && error.retryAt) retryAt = error.retryAt;
+    return { failure: error, ...(retryAt ? { retryAt } : {}) };
+  }
+}
+
+export async function collectDevpost(
+  checkedAt: string,
+  budget: AbortSignal,
+  calendarData: () => Promise<unknown>,
+  previous: () => Catalog | undefined,
+  board?: () => Promise<TensorHackBoardFetch>,
+) {
+  const calendar = calendarData()
+    .then((data) => parseOpenCalendar(data, checkedAt, "devpost").items)
+    .catch(() => null);
+  const oldStatus = previous()?.sources.find((source) => source.id === "devpost");
+  const fetched = await (board ? board() : fetchTensorHackBoard(budget, oldStatus?.retryAt));
+  const retryAt = fetched.retryAt;
+  let parsed: ReturnType<typeof parseTensorHack> | undefined;
+  let failure: unknown = fetched.failure;
+  if (fetched.html !== undefined) {
+    try {
+      parsed = parseTensorHack(fetched.html, checkedAt);
+    } catch (error) {
+      failure = error;
+    }
   }
   const fallback = await calendar;
   const old = previous();
@@ -135,5 +155,64 @@ export async function collectDevpost(
         : ("licensed-calendar" as const),
     ...(retryAt ? { retryAt } : {}),
     note: `${reason} ${parsed ? `${parsed.items.length} TensorHack-listed Devpost records read${parsed.skipped ? `; ${parsed.skipped} malformed or unlinked records skipped` : ""}.` : "TensorHack metadata unavailable; using licensed calendar/retained details where available."} ${fallback === null ? "Calendar check failed." : ""} ${recovery.length ? "Some previous details retained." : ""}`.trim(),
+  };
+}
+
+export async function collectTensorHack(
+  checkedAt: string,
+  budget: AbortSignal,
+  previous: () => Catalog | undefined,
+  board?: () => Promise<TensorHackBoardFetch>,
+) {
+  const oldStatus = previous()?.sources.find((source) => source.id === "tensorhack");
+  const fetched = await (board ? board() : fetchTensorHackBoard(budget, oldStatus?.retryAt));
+  const retryAt = fetched.retryAt;
+  let parsed: ReturnType<typeof parseTensorHackOther> | undefined;
+  let failure: unknown = fetched.failure;
+  if (fetched.html !== undefined) {
+    try {
+      parsed = parseTensorHackOther(fetched.html, checkedAt);
+    } catch (error) {
+      failure = error;
+    }
+  }
+  const retained = (previous()?.competitions ?? []).filter(
+    (item) => item.source === "tensorhack" && isActive(item),
+  );
+  const byListing = new Map(
+    retained
+      .filter((item) => item.metadataSource?.name === "TensorHack")
+      .map((item) => [item.metadataSource!.url, item]),
+  );
+  const items = (parsed?.items ?? []).map((item) => {
+    const known = byListing.get(item.metadataSource!.url);
+    if (!known) return item;
+    return {
+      ...item,
+      id: known.id,
+      url:
+        item.url === item.metadataSource!.url &&
+        known.metadataSource?.url === item.metadataSource!.url
+          ? known.url
+          : item.url,
+    };
+  });
+  const seen = new Set(items.map((item) => item.id));
+  const recovery = retained.filter((item) => !seen.has(item.id) && (!parsed || parsed.skipped > 0));
+  const available = Boolean(parsed && (parsed.items.length || !parsed.skipped));
+  const reason =
+    retryAt && Date.parse(retryAt) > Date.now()
+      ? `TensorHack retry pause until ${retryAt}.`
+      : failure instanceof Error && failure.message.startsWith("TensorHack robots")
+        ? "TensorHack collection stopped at crawler rules."
+        : failure
+          ? `${sourceFailure(failure)}.`
+          : "";
+  return {
+    items: deduplicate([...items, ...recovery]),
+    available,
+    collectionMode: "public-directory" as const,
+    ...(retryAt ? { retryAt } : {}),
+    note: `${reason} ${parsed ? `${parsed.items.length} non-Devpost hackathon records read${parsed.skipped ? `; ${parsed.skipped} malformed or unlinked records skipped` : ""}.` : "TensorHack metadata unavailable."} ${recovery.length ? "Some previous details retained." : ""}`.trim(),
   };
 }
