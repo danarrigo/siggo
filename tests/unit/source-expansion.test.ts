@@ -39,12 +39,15 @@ const publicPage = (ids: number[], next: string | null = null) => ({
 });
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(checkedAt);
   rememberPublicCatalog({ competitions: [], sources: [], updatedAt: checkedAt });
   vi.stubEnv("KAGGLE_API_TOKEN", "");
   vi.stubEnv("KAGGLE_USERNAME", "");
   vi.stubEnv("KAGGLE_KEY", "");
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
