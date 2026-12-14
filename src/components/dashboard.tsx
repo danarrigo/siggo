@@ -10,6 +10,7 @@ import {
   Check,
   ChevronDown,
   Loader2,
+  LogIn,
   LogOut,
   MessageCircle,
   Plus,
@@ -68,6 +69,9 @@ export function Dashboard({
   catalog,
   initialWorkspace,
   mode,
+  guest = false,
+  canSignIn = false,
+  canRefresh = true,
   now: serverNow,
   testData = false,
   assistantEnabled = false,
@@ -75,6 +79,9 @@ export function Dashboard({
   catalog: Catalog;
   initialWorkspace: Workspace;
   mode: "local" | "cloud";
+  guest?: boolean;
+  canSignIn?: boolean;
+  canRefresh?: boolean;
   now: number;
   testData?: boolean;
   assistantEnabled?: boolean;
@@ -389,7 +396,13 @@ export function Dashboard({
           <span className="masthead-description">Competition index</span>
           <div className="masthead-actions">
             <span className={`workspace-mode ${testData ? "test-mode" : ""}`}>
-              {testData ? "Test data" : mode === "local" ? "Local preview" : "Private"}
+              {testData
+                ? "Test data"
+                : mode === "local"
+                  ? guest
+                    ? "Guest"
+                    : "Local preview"
+                  : "Private"}
             </span>
             <button
               className="reminders-trigger"
@@ -417,6 +430,27 @@ export function Dashboard({
               <Settings2 size={16} className="preference-icon" />
               <span className="preferences-label">Preferences</span>
             </button>
+            {canSignIn && mode === "local" && (
+              <button
+                className="header-button"
+                aria-label="Sign in"
+                onClick={async () => {
+                  try {
+                    const result = await authClient.signIn.social({
+                      provider: "github",
+                      callbackURL: "/",
+                    });
+                    if (result.error)
+                      setSyncMessage("Could not sign in. Check GitHub OAuth and allowed email.");
+                  } catch {
+                    setSyncMessage("Sign-in is unavailable. Please try again.");
+                  }
+                }}
+              >
+                <LogIn size={15} />
+                <span>Sign in</span>
+              </button>
+            )}
             {mode === "cloud" && (
               <button
                 className="header-icon"
@@ -516,15 +550,17 @@ export function Dashboard({
                 ),
               )}
             </nav>
-            <button
-              className="refresh-button"
-              onClick={refresh}
-              disabled={syncing}
-              aria-label="Refresh sources"
-            >
-              <RefreshCw size={14} className={syncing ? "spin" : ""} />
-              <span>{syncing ? "Checking…" : "Refresh"}</span>
-            </button>
+            {canRefresh && (
+              <button
+                className="refresh-button"
+                onClick={refresh}
+                disabled={syncing}
+                aria-label="Refresh sources"
+              >
+                <RefreshCw size={14} className={syncing ? "spin" : ""} />
+                <span>{syncing ? "Checking…" : "Refresh"}</span>
+              </button>
+            )}
           </div>
           {view === "New" && (
             <div className="new-listings-summary">
@@ -842,7 +878,9 @@ export function Dashboard({
           </p>
           <span>
             {mode === "local"
-              ? "Local preview: preferences and saved items stay in this browser."
+              ? guest
+                ? "Guest mode: preferences and saved items stay in this browser."
+                : "Local preview: preferences and saved items stay in this browser."
               : "Preferences and saved items are synced across your devices."}
           </span>
         </footer>
