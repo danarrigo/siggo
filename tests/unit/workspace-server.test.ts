@@ -250,17 +250,18 @@ it("acknowledges exact versions atomically and leaves newer changes and concurre
   expect(row?.savedSnapshots[item.id].submissionEndsAt).toBe("2026-11-25");
 });
 
-it("keeps the old public snapshot available if saved-detail tracking cannot be persisted", async () => {
-  const previous = catalog([item]);
-  publicCatalog = previous;
+it("still publishes the refreshed snapshot when saved-detail tracking cannot be persisted", async () => {
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  publicCatalog = catalog([item]);
   dependencies.collectCatalog.mockResolvedValue(catalog());
   beforeWrite = () => {
     throw new Error("Storage unavailable");
   };
-  await expect(refreshCatalog()).rejects.toThrow("Storage unavailable");
-  expect(publicCatalog).toEqual(previous);
+  await expect(refreshCatalog()).resolves.toEqual(catalog());
+  expect(publicCatalog).toEqual(catalog());
   expect(row?.savedSnapshots[item.id]).toEqual(item);
   expect(row?.notes[item.id]).toBe("Keep this note");
+  expect(error).toHaveBeenCalledWith(expect.stringContaining("failed for 1 of 1 workspaces"));
 });
 
 it("a concurrent first insert does not replace a workspace created by a visit or another tab", async () => {

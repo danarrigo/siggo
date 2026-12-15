@@ -18,6 +18,7 @@ import {
   sourceIds,
   workspaceSchema,
 } from "./model";
+import { settleWithConcurrency } from "./concurrency";
 import { assistantCooldownSeconds, assistantDailyLimit } from "./assistant";
 import {
   acknowledgeDeadlineChanges as acknowledgeChanges,
@@ -25,6 +26,7 @@ import {
 } from "./saved-competitions";
 
 const enabledSourceIds = sourceDefinitions.map((source) => source.id);
+const workspaceConcurrency = 8;
 
 export async function currentUser() {
   if (!authConfigured()) return null;
@@ -127,7 +129,14 @@ export async function refreshCatalog(): Promise<Catalog> {
     .select({ userId: workspaces.userId })
     .from(workspaces)
     .where(sql`jsonb_array_length(coalesce(${workspaces.data}->'saved', '[]'::jsonb)) > 0`);
-  for (const owner of owners) await loadWorkspace(owner.userId, trackingCatalog);
+  const results = await settleWithConcurrency(owners, workspaceConcurrency, (owner) =>
+    loadWorkspace(owner.userId, trackingCatalog),
+  );
+  const failures = results.filter((result) => result.status === "rejected").length;
+  if (failures)
+    console.error(
+      `Saved-item tracking failed for ${failures} of ${owners.length} workspaces; the catalog was still published.`,
+    );
   const updatedAt = new Date(catalog.updatedAt);
   await db
     .insert(catalogSnapshots)
