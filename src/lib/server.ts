@@ -27,6 +27,8 @@ import {
 
 const enabledSourceIds = sourceDefinitions.map((source) => source.id);
 const workspaceConcurrency = 8;
+// Every workspace write bumps the version so optimistic updates detect any concurrent change.
+const nextVersion = sql`${workspaces.version} + 1`;
 
 export async function currentUser() {
   if (!authConfigured()) return null;
@@ -107,6 +109,7 @@ export async function reserveAssistantRequest(userId: string) {
       target: workspaces.userId,
       set: {
         data: sql`jsonb_set(${workspaces.data}, '{assistantUsage}', jsonb_build_object('day', ${today}, 'count', case when ${day} = ${today} then ${count} + 1 else 1 end, 'lastRequestAt', ${seconds}))`,
+        version: nextVersion,
         updatedAt: new Date(),
       },
       setWhere: sql`(${day} is distinct from ${today} or ${count} < ${assistantDailyLimit}) and ${last} <= ${seconds} - ${assistantCooldownSeconds}`,
@@ -161,13 +164,8 @@ async function updateWorkspace(userId: string, update: (workspace: Workspace) =>
       ? await db
           .update(workspaces)
           // Preserve fields unknown to an older deployment still handling an in-flight request.
-          .set({ data: { ...stored.data, ...data }, updatedAt: new Date() })
-          .where(
-            and(
-              eq(workspaces.userId, userId),
-              sql`${workspaces.data} = ${JSON.stringify(stored.data)}::jsonb`,
-            ),
-          )
+          .set({ data: { ...stored.data, ...data }, version: nextVersion, updatedAt: new Date() })
+          .where(and(eq(workspaces.userId, userId), eq(workspaces.version, stored.version)))
           .returning({ userId: workspaces.userId })
       : await db
           .insert(workspaces)
@@ -228,6 +226,7 @@ export async function markWorkspaceVisited(userId: string) {
       target: workspaces.userId,
       set: {
         data: sql`jsonb_set(${workspaces.data}, '{lastVisitedAt}', to_jsonb(greatest(coalesce(${workspaces.data}->>'lastVisitedAt', ''), ${visitedAt})::text))`,
+        version: nextVersion,
         updatedAt: new Date(),
       },
     })

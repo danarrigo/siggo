@@ -48,6 +48,7 @@ const catalog = (items: Competition[] = [latest]): Catalog => ({
 });
 const dialect = new PgDialect();
 let row: Workspace | null;
+let version: number;
 let publicCatalog: Catalog;
 let beforeWrite: (() => void) | null;
 let predicates: ReturnType<PgDialect["sqlToQuery"]>[];
@@ -56,6 +57,7 @@ let predicates: ReturnType<PgDialect["sqlToQuery"]>[];
 // SQL predicates are compiled by Drizzle, not replaced with a different merge algorithm.
 beforeEach(() => {
   row = baseline();
+  version = 0;
   publicCatalog = catalog();
   beforeWrite = null;
   predicates = [];
@@ -68,7 +70,7 @@ beforeEach(() => {
             return [{ id: "current", data: structuredClone(publicCatalog) }];
           const scope = dialect.sqlToQuery(predicate).params;
           if (scope.length && scope[0] !== "owner") return [];
-          return row ? [{ userId: "owner", data: structuredClone(row) }] : [];
+          return row ? [{ userId: "owner", data: structuredClone(row), version }] : [];
         },
       }),
     }),
@@ -81,9 +83,11 @@ beforeEach(() => {
               const race = beforeWrite;
               beforeWrite = null;
               race();
+              version++;
               return [];
             }
             row = structuredClone(values.data);
+            version++;
             return [{ userId: "owner" }];
           },
         }),
@@ -140,7 +144,6 @@ it("preserves legacy saved details from the old catalog before a refresh drops e
 });
 
 it("retries tracking against concurrent notes, visits, and bookmark edits without losing any of them", async () => {
-  const original = structuredClone(row);
   beforeWrite = () => {
     row = {
       ...baseline(),
@@ -157,11 +160,11 @@ it("retries tracking against concurrent notes, visits, and bookmark edits withou
   });
   expect(row?.deadlineChanges).toHaveLength(1);
   expect(predicates).toHaveLength(2);
-  expect(predicates[0].sql).toContain("::jsonb");
-  expect(predicates[0].params).toEqual(["owner", JSON.stringify(original)]);
-  expect(JSON.parse(String(predicates[1].params[1])).notes[item.id]).toBe(
-    "New note from another tab",
-  );
+  expect(predicates[0].sql).toContain('"version" = $2');
+  expect(predicates[0].sql).not.toContain("::jsonb");
+  expect(predicates[0].params).toEqual(["owner", 0]);
+  expect(predicates[1].params).toEqual(["owner", 1]);
+  expect(version).toBe(2);
 });
 
 it("a stale client's full workspace cannot erase server-owned snapshots, updates, or the visit marker", async () => {
@@ -262,6 +265,30 @@ it("still publishes the refreshed snapshot when saved-detail tracking cannot be 
   expect(row?.savedSnapshots[item.id]).toEqual(item);
   expect(row?.notes[item.id]).toBe("Keep this note");
   expect(error).toHaveBeenCalledWith(expect.stringContaining("failed for 1 of 1 workspaces"));
+});
+
+it("gives up with a conflict error after repeated concurrent version changes", async () => {
+  let races = 0;
+  const race = () => {
+    races++;
+    beforeWrite = race;
+  };
+  beforeWrite = race;
+  await expect(
+    saveWorkspace("owner", { ...defaultWorkspace, notes: { [item.id]: "Edit" } }, ["notes"]),
+  ).rejects.toThrow("Workspace changed concurrently");
+  expect(races).toBe(4);
+  expect(row?.notes[item.id]).toBe("Keep this note");
+});
+
+it("bumps the version on every successful compare-and-swap write", async () => {
+  await saveWorkspace("owner", { ...defaultWorkspace, notes: { [item.id]: "First" } }, ["notes"]);
+  await saveWorkspace("owner", { ...defaultWorkspace, notes: { [item.id]: "Second" } }, ["notes"]);
+  expect(version).toBe(2);
+  expect(predicates.map((predicate) => predicate.params)).toEqual([
+    ["owner", 0],
+    ["owner", 1],
+  ]);
 });
 
 it("a concurrent first insert does not replace a workspace created by a visit or another tab", async () => {
