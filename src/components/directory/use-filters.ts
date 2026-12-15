@@ -28,14 +28,18 @@ export function useFilters() {
   const searchParams = useSearchParams();
   const [state, setState] = useState(() => parseFilters(new URLSearchParams(searchParams)));
   const latest = useRef(state);
+  // Follow back/forward and other external URL changes, ignoring stale router updates.
   useEffect(() => {
     const restore = () => {
-      latest.current = parseFilters(new URLSearchParams(window.location.search));
-      setState(latest.current);
+      const fromUrl = parseFilters(new URLSearchParams(window.location.search));
+      if (filtersSearch(fromUrl) === filtersSearch(latest.current)) return;
+      latest.current = fromUrl;
+      setState(fromUrl);
     };
+    if (searchParams.toString() === window.location.search.slice(1)) restore();
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
-  }, []);
+  }, [searchParams]);
   function update(change: Partial<FilterState>, mode: "push" | "replace" = "push") {
     latest.current = { ...latest.current, ...change };
     setState(latest.current);

@@ -99,6 +99,15 @@ export function FilterToolbar({
             <option value="deadline">{archive ? "Recently ended" : "Nearest date"}</option>
           </select>
         </label>
+        <button
+          className="help-choose-trigger"
+          aria-haspopup="dialog"
+          disabled={!ready}
+          onClick={onHelp}
+        >
+          <Compass size={14} aria-hidden="true" />
+          Help me choose
+        </button>
       </div>
       {filters.topics.length > 0 && (
         <div className="selected-topics" role="group" aria-label="Selected topics">
@@ -127,27 +136,16 @@ export function FilterToolbar({
             </button>
           ))}
         </div>
-        <div className="results-actions">
-          <button
-            className="help-choose-trigger"
-            aria-haspopup="dialog"
-            disabled={!ready}
-            onClick={onHelp}
-          >
-            <Compass size={14} aria-hidden="true" />
-            Help me choose
-          </button>
-          <p className="results-count" aria-live="polite">
-            <strong>{resultCount}</strong>{" "}
-            {filters.view === "Saved"
-              ? archive
-                ? "archived"
-                : "saved"
-              : resultCount === 1
-                ? "competition"
-                : "competitions"}
-          </p>
-        </div>
+        <p className="results-count" aria-live="polite">
+          <strong>{resultCount}</strong>{" "}
+          {filters.view === "Saved"
+            ? archive
+              ? "archived"
+              : "saved"
+            : resultCount === 1
+              ? "competition"
+              : "competitions"}
+        </p>
       </div>
       {picked.length > 0 && (
         <div className="picker-summary" role="group" aria-label="Help me choose answers">
