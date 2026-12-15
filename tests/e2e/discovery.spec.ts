@@ -115,7 +115,7 @@ test("source gaps are transparent and the layout is accessible without horizonta
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading", { name: "Source coverage" })).toBeVisible();
   await expect(dialog.getByText("Needs key", { exact: true })).toBeVisible();
-  await expect(dialog.getByText(/TensorHack permission is assumed, not confirmed/)).toBeVisible();
+  await expect(dialog.getByText(/TensorHack permission is assumed, not confirmed/).first()).toBeVisible();
   const modal = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
     .analyze();
@@ -140,7 +140,7 @@ test("sources expose provenance, date precision, and curated coverage without re
   await expect(source.getByRole("option", { name: "CodaLab", exact: true })).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "View source coverage", exact: true }),
-  ).toContainText("7/8");
+  ).toContainText("11/12");
   await page.getByRole("button", { name: "View source coverage", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("link", { name: "CodaLab", exact: true })).toHaveCount(0);
