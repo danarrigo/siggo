@@ -59,7 +59,9 @@ const readSnapshot = unstable_cache(
       .select({ data: catalogSnapshots.data })
       .from(catalogSnapshots)
       .where(eq(catalogSnapshots.id, "current"));
-    return snapshot?.data ?? null;
+    if (!snapshot) return null;
+    const { competitions, sources, updatedAt } = snapshot.data;
+    return { competitions, sources, updatedAt };
   },
   ["catalog-snapshot"],
   { revalidate: 3600, tags: ["catalog"] },

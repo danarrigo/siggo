@@ -59,6 +59,7 @@ beforeEach(() => {
     competitions: [savedCompetition, { ...savedCompetition, id: "codalab:old", source: "codalab" }],
     sources: [status("evalai"), status("codalab")],
     updatedAt: "2026-12-01T00:00:00Z",
+    codabench: { checks: {} },
   };
   dependencies.getDb.mockReturnValue({
     select: () => ({
@@ -81,6 +82,7 @@ it("serves a stored snapshot that lacks a source without collecting or writing",
   expect(reads).toBe(1);
   expect(catalog.sources.map((source) => source.id)).toEqual(["evalai"]);
   expect(catalog.competitions.map((item) => item.id)).toEqual([savedCompetition.id]);
+  expect(catalog).not.toHaveProperty("codabench");
 });
 
 it("falls back to the cached public collection when no snapshot exists", async () => {
