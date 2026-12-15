@@ -115,7 +115,9 @@ test("source gaps are transparent and the layout is accessible without horizonta
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading", { name: "Source coverage" })).toBeVisible();
   await expect(dialog.getByText("Needs key", { exact: true })).toBeVisible();
-  await expect(dialog.getByText(/TensorHack permission is assumed, not confirmed/).first()).toBeVisible();
+  await expect(
+    dialog.getByText(/TensorHack permission is assumed, not confirmed/).first(),
+  ).toBeVisible();
   const modal = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
     .analyze();
