@@ -378,6 +378,109 @@
   color: #292a26;
   background: #eeece6;
 }
+.results-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.help-choose-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+  color: #2c2d27;
+  border: 1px solid #d4d0c5;
+  border-radius: 3px;
+  background: #fffdf8;
+  white-space: nowrap;
+}
+.help-choose-trigger:hover:not(:disabled) {
+  background: #eeece6;
+}
+.picker-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding-bottom: 12px;
+  font-size: 12px;
+  color: #67635b;
+}
+.picker-summary strong {
+  color: #3a3a33;
+  font-weight: 500;
+}
+.picker-summary > button {
+  min-height: 32px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.picker-dialog form {
+  display: grid;
+  gap: 16px;
+}
+.picker-question {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.picker-question legend {
+  font-size: 13px;
+  font-weight: 500;
+  margin-bottom: 8px;
+}
+.picker-question > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.picker-option {
+  position: relative;
+  display: flex;
+}
+.picker-option input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.picker-option > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 34px;
+  justify-content: center;
+  padding: 6px 11px;
+  font-size: 12px;
+  color: #4a4940;
+  border: 1px solid #d4d0c5;
+  border-radius: 3px;
+  background: #fff;
+}
+.picker-option > span small {
+  font-size: 11px;
+  color: #6b675e;
+}
+.picker-option input:checked + span {
+  color: #2c2d27;
+  border-color: #8f8a7d;
+  background: #eeece6;
+  box-shadow: inset 0 0 0 1px #8f8a7d;
+}
+.picker-option input:focus-visible + span {
+  outline: 2px solid #a94a33;
+  outline-offset: 2px;
+}
+.picker-note {
+  font-size: 11px;
+  line-height: 1.6;
+  color: #6b675e;
+  margin: 0;
+}
 .results-count {
   font-size: 12px;
   color: #67635b;

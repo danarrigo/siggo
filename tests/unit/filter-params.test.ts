@@ -18,6 +18,9 @@ it("uses defaults for a plain URL and serializes defaults to nothing", () => {
     source: "all",
     sort: "relevance",
     progress: "all",
+    effort: "any",
+    format: "any",
+    goal: "any",
   });
   expect(filtersSearch(defaults)).toBe("");
 });
@@ -32,10 +35,13 @@ it("round-trips every filter through the URL", () => {
     source: "zindi",
     sort: "relevance",
     progress: "Preparing",
+    effort: "weeks",
+    format: "in-person",
+    goal: "portfolio",
   };
   const search = filtersSearch(state);
   expect(search).toBe(
-    "?view=saved&saved=archive&q=vision+%26+video&topic=games&topic=time+series&type=research&source=zindi&sort=relevance&progress=preparing",
+    "?view=saved&saved=archive&q=vision+%26+video&topic=games&topic=time+series&type=research&source=zindi&sort=relevance&progress=preparing&effort=weeks&format=in-person&goal=portfolio",
   );
   expect(parseFilters(new URLSearchParams(search))).toEqual(state);
 });
@@ -53,7 +59,7 @@ it("ignores unknown or malformed values instead of applying them", () => {
   expect(
     parseFilters(
       new URLSearchParams(
-        "view=bogus&saved=x&type=sports&source=evil&sort=random&progress=done&topic=",
+        "view=bogus&saved=x&type=sports&source=evil&sort=random&progress=done&topic=&effort=year&format=moon&goal=fame",
       ),
     ),
   ).toEqual(defaults);

@@ -1,3 +1,4 @@
+import { type Effort, type Format, type Goal, efforts, formats, goals } from "./choose";
 import { type Category, participationStages, sourceIds } from "./model";
 
 export const views = ["For you", "All competitions", "Saved", "New", "Less relevant"] as const;
@@ -13,6 +14,9 @@ export type FilterState = {
   source: string;
   sort: Sort;
   progress: string;
+  effort: Effort | "any";
+  format: Format | "any";
+  goal: Goal | "any";
 };
 
 const viewParams: Record<View, string> = {
@@ -36,6 +40,10 @@ export function defaultSort(view: View, savedView: SavedView): Sort {
     : "relevance";
 }
 
+function oneOf<T extends string>(values: readonly T[], value: string | null) {
+  return values.find((option) => option === value) ?? "any";
+}
+
 function lookup<T extends string>(record: Record<T, string>, value: string | null) {
   return (Object.keys(record) as T[]).find((key) => record[key] === value);
 }
@@ -57,6 +65,9 @@ export function parseFilters(params: URLSearchParams): FilterState {
     source: source && sourceValues.has(source) ? source : "all",
     sort: sort === "relevance" || sort === "deadline" ? sort : defaultSort(view, savedView),
     progress: progress ?? "all",
+    effort: oneOf(efforts, params.get("effort")),
+    format: oneOf(formats, params.get("format")),
+    goal: oneOf(goals, params.get("goal")),
   };
 }
 
@@ -70,6 +81,9 @@ export function serializeFilters(state: FilterState) {
   if (state.source !== "all") params.set("source", state.source);
   if (state.sort !== defaultSort(state.view, state.savedView)) params.set("sort", state.sort);
   if (state.progress !== "all") params.set("progress", state.progress.toLowerCase());
+  if (state.effort !== "any") params.set("effort", state.effort);
+  if (state.format !== "any") params.set("format", state.format);
+  if (state.goal !== "any") params.set("goal", state.goal);
   return params;
 }
 

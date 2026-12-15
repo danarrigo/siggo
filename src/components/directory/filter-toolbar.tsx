@@ -1,7 +1,8 @@
 "use client";
 
 import { useRef } from "react";
-import { Search, X } from "lucide-react";
+import { Compass, Search, X } from "lucide-react";
+import { effortLabels, goalLabels } from "@/lib/choose";
 import { type SourceStatus, categories } from "@/lib/model";
 import { TopicFilter } from "../topic-filter";
 import { type Filters } from "./use-filters";
@@ -22,15 +23,22 @@ export function FilterToolbar({
   sources,
   topics,
   resultCount,
+  onHelp,
 }: {
   filters: Filters;
   ready: boolean;
   sources: SourceStatus[];
   topics: string[];
   resultCount: number;
+  onHelp: () => void;
 }) {
   const searchRef = useRef<HTMLInputElement>(null);
   const archive = filters.view === "Saved" && filters.savedView === "archive";
+  const picked = [
+    filters.effort !== "any" && effortLabels[filters.effort],
+    filters.format !== "any" && (filters.format === "online" ? "Online" : "In person"),
+    filters.goal !== "any" && `${goalLabels[filters.goal]} first`,
+  ].filter(Boolean);
   return (
     <>
       <div className="filter-toolbar">
@@ -119,17 +127,36 @@ export function FilterToolbar({
             </button>
           ))}
         </div>
-        <p className="results-count" aria-live="polite">
-          <strong>{resultCount}</strong>{" "}
-          {filters.view === "Saved"
-            ? archive
-              ? "archived"
-              : "saved"
-            : resultCount === 1
-              ? "competition"
-              : "competitions"}
-        </p>
+        <div className="results-actions">
+          <button
+            className="help-choose-trigger"
+            aria-haspopup="dialog"
+            disabled={!ready}
+            onClick={onHelp}
+          >
+            <Compass size={14} aria-hidden="true" />
+            Help me choose
+          </button>
+          <p className="results-count" aria-live="polite">
+            <strong>{resultCount}</strong>{" "}
+            {filters.view === "Saved"
+              ? archive
+                ? "archived"
+                : "saved"
+              : resultCount === 1
+                ? "competition"
+                : "competitions"}
+          </p>
+        </div>
       </div>
+      {picked.length > 0 && (
+        <div className="picker-summary" role="group" aria-label="Help me choose answers">
+          <span>
+            Picked for you: <strong>{picked.join(" · ")}</strong>
+          </span>
+          <button onClick={filters.resetPicker}>Reset choices</button>
+        </div>
+      )}
       {filters.hasFilters && (
         <div className="active-filters">
           <button onClick={filters.clear}>Clear filters</button>

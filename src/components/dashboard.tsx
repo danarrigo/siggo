@@ -14,6 +14,7 @@ import {
   isActive,
 } from "@/lib/model";
 import { formatDate, rankCompetition } from "@/lib/ranking";
+import { effortOf, matchesFormat, matchesGoal } from "@/lib/choose";
 import { CompetitionCard } from "./competition-card";
 import { PreferencesDialog } from "./preferences-dialog";
 import { DetailDialog } from "./detail-dialog";
@@ -40,6 +41,7 @@ import { SavedControls, ViewRow } from "./directory/view-controls";
 import { FilterToolbar } from "./directory/filter-toolbar";
 import { CompetitionResults } from "./directory/competition-results";
 import { StatusToast } from "./directory/status-toast";
+import { HelpMeChoose } from "./directory/help-me-choose";
 import { CoverageDialog, type FeedbackAction, FeedbackDialog } from "./directory/directory-dialogs";
 
 const authClient = createAuthClient();
@@ -77,6 +79,7 @@ export function Dashboard({
   const { persist, syncMessage, setSyncMessage } = persistence;
   const filters = useFilters();
   const { view, savedView, query, topics: selectedTopics, category, source, sort } = filters;
+  const { effort, format, goal } = filters;
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantSession, setAssistantSession] = useState<{ key: number; focus?: AssistantFocus }>(
     { key: 0 },
@@ -90,6 +93,7 @@ export function Dashboard({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [manualEditor, setManualEditor] = useState<ManualCompetition | "new" | null>(null);
   const [remindersOpen, setRemindersOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const assistantTriggerRef = useRef<HTMLButtonElement>(null);
   const library = useMemo(
@@ -157,18 +161,24 @@ export function Dashboard({
       if (source !== "all" && item.source !== source) return false;
       if (selectedTopics.length > 0 && !selectedTopics.some((topic) => item.tags.includes(topic)))
         return false;
+      if (effort !== "any" && effortOf(item) !== effort) return false;
+      if (format !== "any" && !matchesFormat(item, format)) return false;
       return [item.title, item.description, item.organizer, item.source, ...item.tags]
         .join(" ")
         .toLowerCase()
         .includes(query.toLowerCase().trim());
     })
-    .sort((a, b) =>
-      sort === "relevance"
-        ? b.rank.score - a.rank.score || a.item.title.localeCompare(b.item.title)
-        : ((displayDeadline(a.item) ? deadlineTime(displayDeadline(a.item)!) : Infinity) -
-            (displayDeadline(b.item) ? deadlineTime(displayDeadline(b.item)!) : Infinity)) *
-            (view === "Saved" && savedView === "archive" ? -1 : 1) ||
-          a.item.title.localeCompare(b.item.title),
+    .sort(
+      (a, b) =>
+        (goal === "any"
+          ? 0
+          : Number(matchesGoal(b.item, goal)) - Number(matchesGoal(a.item, goal))) ||
+        (sort === "relevance"
+          ? b.rank.score - a.rank.score || a.item.title.localeCompare(b.item.title)
+          : ((displayDeadline(a.item) ? deadlineTime(displayDeadline(a.item)!) : Infinity) -
+              (displayDeadline(b.item) ? deadlineTime(displayDeadline(b.item)!) : Infinity)) *
+              (view === "Saved" && savedView === "archive" ? -1 : 1) ||
+            a.item.title.localeCompare(b.item.title)),
     );
   const selected = ranked.find(({ item }) => item.id === selectedId);
   const selectedManual = workspace.manualCompetitions.find((item) => item.id === selectedId);
@@ -187,7 +197,9 @@ export function Dashboard({
     view === "Saved" &&
     savedView === "active" &&
     category === "All types" &&
-    selectedTopics.length === 0
+    selectedTopics.length === 0 &&
+    effort === "any" &&
+    format === "any"
       ? unavailableIds.filter(
           (id) =>
             (source === "all" || id.startsWith(`${source}:`)) &&
@@ -333,6 +345,7 @@ export function Dashboard({
             sources={currentSources}
             topics={topics}
             resultCount={visible.length + unavailable.length}
+            onHelp={() => setPickerOpen(true)}
           />
           {workspace.dismissed.length > 0 && (
             <div className="feedback-toolbar">
@@ -534,6 +547,25 @@ export function Dashboard({
             setRemindersOpen(false);
             setSelectedId(id);
           }}
+        />
+      )}
+      {pickerOpen && (
+        <HelpMeChoose
+          initial={{
+            time: effort,
+            format,
+            goal: goal === "any" ? null : goal,
+          }}
+          active={effort !== "any" || format !== "any" || goal !== "any"}
+          onApply={(answers) => {
+            filters.applyPicker(answers);
+            setPickerOpen(false);
+          }}
+          onReset={() => {
+            filters.resetPicker();
+            setPickerOpen(false);
+          }}
+          onClose={() => setPickerOpen(false)}
         />
       )}
       {coverageOpen && (

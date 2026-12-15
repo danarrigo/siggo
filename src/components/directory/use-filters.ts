@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { type PickerAnswers, pickerFilters } from "@/lib/choose";
 import {
   type FilterState,
   type SavedView,
@@ -40,8 +41,18 @@ export function useFilters() {
     setState(latest.current);
     writeUrl(latest.current, mode);
   }
-  const { view, savedView, query, topics, category, source, progress } = state;
-  const pageKey = JSON.stringify([view, savedView, query, topics, category, source, progress]);
+  const { view, savedView, query, topics, category, source, progress, effort, format } = state;
+  const pageKey = JSON.stringify([
+    view,
+    savedView,
+    query,
+    topics,
+    category,
+    source,
+    progress,
+    effort,
+    format,
+  ]);
   const [page, setPage] = useState({ key: pageKey, limit: pageSize });
   const limit = page.key === pageKey ? page.limit : pageSize;
   const hasFilters = Boolean(
@@ -49,7 +60,10 @@ export function useFilters() {
     category !== "All types" ||
     source !== "all" ||
     topics.length > 0 ||
-    (view === "Saved" && progress !== "all"),
+    (view === "Saved" && progress !== "all") ||
+    effort !== "any" ||
+    format !== "any" ||
+    state.goal !== "any",
   );
   return {
     ...state,
@@ -85,11 +99,26 @@ export function useFilters() {
     setProgress(next: string) {
       update({ progress: next });
     },
+    applyPicker(answers: PickerAnswers) {
+      update(pickerFilters(answers));
+    },
+    resetPicker() {
+      update({ effort: "any", format: "any", goal: "any" });
+    },
     showMore() {
       setPage({ key: pageKey, limit: limit + pageSize });
     },
     clear() {
-      update({ query: "", topics: [], category: "All types", source: "all", progress: "all" });
+      update({
+        query: "",
+        topics: [],
+        category: "All types",
+        source: "all",
+        progress: "all",
+        effort: "any",
+        format: "any",
+        goal: "any",
+      });
     },
   };
 }
