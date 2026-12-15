@@ -143,6 +143,19 @@ export function catalogForSources(catalog: Catalog, enabledIds: readonly SourceI
   };
 }
 
+// Competitions stay whole: saved snapshots are validated against the full schema.
+export function clientCatalog(catalog: Catalog): Catalog {
+  return {
+    competitions: catalog.competitions,
+    sources: catalog.sources.map((source) => {
+      const visible = { ...source };
+      delete visible.retryAt;
+      return visible;
+    }),
+    updatedAt: catalog.updatedAt,
+  };
+}
+
 export const profileSchema = z.object({
   country: z.string().trim().min(1).max(80),
   student: z.boolean(),

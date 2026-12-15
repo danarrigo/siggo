@@ -49,6 +49,19 @@ async function publicCatalog() {
   return catalog;
 }
 
+const readSnapshot = unstable_cache(
+  async () => {
+    const [snapshot] = await getDb()
+      .select({ data: catalogSnapshots.data })
+      .from(catalogSnapshots)
+      .where(eq(catalogSnapshots.id, "current"));
+    return snapshot?.data ?? null;
+  },
+  ["catalog-snapshot"],
+  { revalidate: 3600, tags: ["catalog"] },
+);
+
+// Page requests only read stored or cached data. Source collection belongs to /api/sync.
 export async function loadCatalog(): Promise<Catalog> {
   if (localPreview() && process.env.SIGGO_E2E === "1") {
     const { readFile } = await import("node:fs/promises");
@@ -58,20 +71,8 @@ export async function loadCatalog(): Promise<Catalog> {
     );
   }
   if (process.env.DATABASE_URL && authConfigured()) {
-    const [snapshot] = await getDb()
-      .select()
-      .from(catalogSnapshots)
-      .where(eq(catalogSnapshots.id, "current"));
-    if (
-      snapshot &&
-      sourceDefinitions.every((source) =>
-        snapshot.data.sources.some((status) => status.id === source.id),
-      )
-    ) {
-      const catalog = catalogForSources(snapshot.data, enabledSourceIds);
-      return catalog;
-    }
-    return refreshCatalog();
+    const snapshot = await readSnapshot();
+    if (snapshot) return catalogForSources(snapshot, enabledSourceIds);
   }
   return publicCatalog();
 }
