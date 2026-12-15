@@ -465,6 +465,49 @@
   -webkit-line-clamp: 1;
   -webkit-box-orient: vertical;
 }
+.card-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 0;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #4a4940;
+  font-variant-numeric: tabular-nums;
+}
+.card-facts > li {
+  min-width: 0;
+  white-space: nowrap;
+}
+.card-facts > li + li::before {
+  content: "·";
+  padding: 0 7px;
+  color: #9a9488;
+}
+.card-facts > .fact-prize {
+  max-width: 22ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.card-facts > .not-published,
+.card-facts > .registration-unknown {
+  color: #6b675e;
+}
+.card-facts > .registration-closed {
+  color: #9b3d2b;
+  font-weight: 400;
+}
+.card-facts > .registration-open {
+  color: #3f5f3a;
+}
+.effort-label::before {
+  content: "·";
+  margin-right: 8px;
+  color: #9a9488;
+}
 .competition-tags {
   display: flex;
   flex-wrap: wrap;
@@ -1141,6 +1184,24 @@
 }
 .detail-dialog [data-slot="dialog-description"] {
   font-size: 13px;
+}
+.what-this-is {
+  border-top: 1px solid #d9d3c8;
+  padding-top: 15px;
+}
+.what-this-is h3 {
+  font-size: 13px;
+  font-weight: 500;
+}
+.what-this-is p {
+  color: #6b675e;
+  font-size: 12px;
+  line-height: 1.7;
+  margin-top: 6px;
+}
+.what-this-is strong {
+  color: #3f3e37;
+  font-weight: 500;
 }
 .match-explanation {
   border-top: 1px solid #d9d3c8;
