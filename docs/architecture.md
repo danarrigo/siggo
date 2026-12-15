@@ -108,6 +108,6 @@ Implementation and integration tests are the authority for these boundaries. [De
 
 ## Compatibility
 
-The brand is Siggo, while selected legacy identifiers remain deliberate compatibility contracts: older browser storage, the Better Auth cookie prefix, historical source identities, and the `SIGNAL_E2E` test switch. Renaming them for cosmetic consistency can discard a workspace or invalidate an existing session.
+The brand is Siggo, while selected legacy identifiers remain deliberate compatibility contracts: older browser storage, the Better Auth cookie prefix, and historical source identities. Renaming them for cosmetic consistency can discard a workspace or invalidate an existing session.
 
 Keep database changes generated through Drizzle. Existing snapshot/history features fit the JSONB schema; do not add a service or migration merely to rearrange application state.

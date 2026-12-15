@@ -92,7 +92,7 @@ it("accepts a focused public ID and rejects unsafe or stale focus before quota r
 });
 it("authenticates every call, including local E2E preview, before accessing data or the provider", async () => {
   server.currentUser.mockResolvedValue(null);
-  vi.stubEnv("SIGNAL_E2E", "1");
+  vi.stubEnv("SIGGO_E2E", "1");
   const response = await POST(request());
   expect(response.status).toBe(401);
   expect(server.loadAssistantCatalog).not.toHaveBeenCalled();

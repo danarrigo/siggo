@@ -50,7 +50,7 @@ async function publicCatalog() {
 }
 
 export async function loadCatalog(): Promise<Catalog> {
-  if (localPreview() && process.env.SIGNAL_E2E === "1") {
+  if (localPreview() && process.env.SIGGO_E2E === "1") {
     const { readFile } = await import("node:fs/promises");
     return catalogForSources(
       JSON.parse(await readFile(`${process.cwd()}/tests/fixtures/catalog.json`, "utf8")),

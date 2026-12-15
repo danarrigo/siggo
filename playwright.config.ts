@@ -23,7 +23,7 @@ export default defineConfig({
     url: "http://127.0.0.1:3100",
     timeout: 120000,
     env: {
-      SIGNAL_E2E: "1",
+      SIGGO_E2E: "1",
       NEXT_TELEMETRY_DISABLED: "1",
       DATABASE_URL: "",
       GROQ_API_KEY: "",

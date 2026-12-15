@@ -27,8 +27,8 @@ export default async function Home() {
       canSignIn={authReady && !user}
       canRefresh={Boolean(user) || preview}
       now={now}
-      testData={preview && process.env.SIGNAL_E2E === "1"}
-      assistantEnabled={user ? assistantConfigured() : preview && process.env.SIGNAL_E2E === "1"}
+      testData={preview && process.env.SIGGO_E2E === "1"}
+      assistantEnabled={user ? assistantConfigured() : preview && process.env.SIGGO_E2E === "1"}
     />
   );
 }

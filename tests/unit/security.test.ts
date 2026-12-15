@@ -30,7 +30,7 @@ describe("private workspace boundary", () => {
   it("never enables preview in production or on Vercel", () => {
     local();
     vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("SIGNAL_E2E", "1");
+    vi.stubEnv("SIGGO_E2E", "1");
     expect(localPreview()).toBe(false);
     local();
     vi.stubEnv("VERCEL", "1");
