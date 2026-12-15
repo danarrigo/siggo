@@ -1,28 +1,49 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import {
+  type FilterState,
+  type SavedView,
+  type View,
+  defaultSort,
+  filtersSearch,
+  parseFilters,
+  views,
+} from "@/lib/filter-params";
 
-export type View = "For you" | "All competitions" | "Saved" | "New" | "Less relevant";
-export type SavedView = "active" | "archive";
-export const views: View[] = ["For you", "All competitions", "Saved", "New", "Less relevant"];
+export { views, type View };
 const pageSize = 18;
 
-export function defaultSort(view: View, savedView: SavedView) {
-  return view === "All competitions" || (view === "Saved" && savedView === "archive")
-    ? "deadline"
-    : "relevance";
+// Shallow history updates keep the URL shareable without re-rendering the server page.
+function writeUrl(state: FilterState, mode: "push" | "replace") {
+  const { pathname, search, hash } = window.location;
+  const next = filtersSearch(state);
+  if (next === search) return;
+  window.history[mode === "push" ? "pushState" : "replaceState"](null, "", pathname + next + hash);
 }
 
 export function useFilters() {
-  const [view, setView] = useState<View>("For you");
-  const [savedView, setSavedView] = useState<SavedView>("active");
-  const [query, setQueryValue] = useState("");
-  const [topics, setTopicsValue] = useState<string[]>([]);
-  const [category, setCategoryValue] = useState("All types");
-  const [source, setSourceValue] = useState("all");
-  const [sort, setSort] = useState("relevance");
-  const [progress, setProgressValue] = useState("all");
-  const [limit, setLimit] = useState(pageSize);
+  const searchParams = useSearchParams();
+  const [state, setState] = useState(() => parseFilters(new URLSearchParams(searchParams)));
+  const latest = useRef(state);
+  useEffect(() => {
+    const restore = () => {
+      latest.current = parseFilters(new URLSearchParams(window.location.search));
+      setState(latest.current);
+    };
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, []);
+  function update(change: Partial<FilterState>, mode: "push" | "replace" = "push") {
+    latest.current = { ...latest.current, ...change };
+    setState(latest.current);
+    writeUrl(latest.current, mode);
+  }
+  const { view, savedView, query, topics, category, source, progress } = state;
+  const pageKey = JSON.stringify([view, savedView, query, topics, category, source, progress]);
+  const [page, setPage] = useState({ key: pageKey, limit: pageSize });
+  const limit = page.key === pageKey ? page.limit : pageSize;
   const hasFilters = Boolean(
     query ||
     category !== "All types" ||
@@ -31,65 +52,44 @@ export function useFilters() {
     (view === "Saved" && progress !== "all"),
   );
   return {
-    view,
-    savedView,
-    query,
-    topics,
-    category,
-    source,
-    sort,
-    progress,
+    ...state,
     limit,
     hasFilters,
     changeView(next: View) {
-      setView(next);
-      setLimit(pageSize);
-      setSort(defaultSort(next, savedView));
+      update({ view: next, sort: defaultSort(next, latest.current.savedView) });
     },
     changeSavedView(next: SavedView) {
-      setSavedView(next);
-      setSort(defaultSort("Saved", next));
-      setLimit(pageSize);
+      update({ savedView: next, sort: defaultSort("Saved", next) });
     },
     setQuery(next: string) {
-      setQueryValue(next);
-      setLimit(pageSize);
+      update({ query: next }, "replace");
     },
     setTopics(next: string[]) {
-      setTopicsValue(next);
-      setLimit(pageSize);
+      update({ topics: next });
     },
     addTopic(topic: string) {
-      setTopicsValue((previous) => [...new Set([...previous, topic])]);
-      setLimit(pageSize);
+      update({ topics: [...new Set([...latest.current.topics, topic])] });
     },
     removeTopic(topic: string) {
-      setTopicsValue((previous) => previous.filter((value) => value !== topic));
-      setLimit(pageSize);
+      update({ topics: latest.current.topics.filter((value) => value !== topic) });
     },
     setCategory(next: string) {
-      setCategoryValue(next);
-      setLimit(pageSize);
+      update({ category: next as FilterState["category"] });
     },
     setSource(next: string) {
-      setSourceValue(next);
-      setLimit(pageSize);
+      update({ source: next });
     },
-    setSort,
+    setSort(next: string) {
+      update({ sort: next === "deadline" ? "deadline" : "relevance" });
+    },
     setProgress(next: string) {
-      setProgressValue(next);
-      setLimit(pageSize);
+      update({ progress: next });
     },
     showMore() {
-      setLimit(limit + pageSize);
+      setPage({ key: pageKey, limit: limit + pageSize });
     },
     clear() {
-      setQueryValue("");
-      setTopicsValue([]);
-      setCategoryValue("All types");
-      setSourceValue("all");
-      setProgressValue("all");
-      setLimit(pageSize);
+      update({ query: "", topics: [], category: "All types", source: "all", progress: "all" });
     },
   };
 }
