@@ -34,7 +34,7 @@ The diagram shows data dependencies, not a single database transaction. Saved tr
 4. Reconcile saved snapshots and date changes for private workspaces.
 5. Publish the refreshed durable catalog and invalidate its cached view.
 
-A tracking persistence failure leaves the previous public snapshot available. Failed sources can retain previous records with explicit unavailable/stale metadata; memory recovery alone is not durable storage.
+Saved items are reconciled up to 8 workspaces at a time, and one workspace's tracking failure is logged without blocking the others. The refreshed catalog is published even when some workspaces fail; a failed workspace can lose the last-known details of a saved listing that disappeared in that refresh, but its notes and plans are kept. Failed sources can retain previous records with explicit unavailable/stale metadata; memory recovery alone is not durable storage.
 
 Source collection does not use a user's profile to decide catalog membership. Personalization ranks the available discovery set in the client. Its reasons and cautions are visible, while eligibility remains a sourced fact or an explicit unknown.
 

@@ -125,7 +125,6 @@ export async function refreshCatalog(): Promise<Catalog> {
   const [old] = await db.select().from(catalogSnapshots).where(eq(catalogSnapshots.id, "current"));
   const catalog = await collectCatalog(old?.data);
   // Preserve legacy bookmarks from the old snapshot before ended records disappear.
-  // If tracking fails, keep that public snapshot available for a safe retry.
   const trackingCatalog = {
     ...catalog,
     competitions: [...(old?.data.competitions ?? []), ...catalog.competitions],
