@@ -1,17 +1,21 @@
 .comparison-bar {
-  position: sticky;
-  top: 12px;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
   z-index: 30;
+  border-top: 1px solid #d1c5af;
+  background: #fffdf8;
+  box-shadow: 0 -3px 12px #292a260d;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.comparison-bar-inner {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 10px 18px;
-  margin-bottom: 18px;
-  padding: 12px 14px;
-  border: 1px solid #d1c5af;
-  border-radius: 4px;
-  background: #fffdf8;
-  box-shadow: 0 3px 12px #292a2608;
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 10px 40px;
 }
 .comparison-bar-heading {
   display: flex;
@@ -26,7 +30,9 @@
 .comparison-bar ul {
   display: flex;
   flex: 1;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
   gap: 6px;
   padding: 0;
   margin: 0;
@@ -34,6 +40,7 @@
   min-width: 0;
 }
 .comparison-bar li {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -246,9 +253,13 @@
   }
 }
 @media (max-width: 760px) {
-  .comparison-bar {
-    top: 8px;
-    padding: 10px;
+  .comparison-bar-inner {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 8px 22px;
+  }
+  .comparison-bar-heading > span {
+    display: none;
   }
   .comparison-bar ul {
     flex-basis: 100%;
