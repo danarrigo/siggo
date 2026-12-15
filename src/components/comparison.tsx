@@ -1,7 +1,7 @@
 "use client";
 
 import "./comparison.css";
-import { type ReactNode, type RefObject } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 import { ArrowUpRight, Columns2, MessageCircle, X } from "lucide-react";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
@@ -89,32 +89,49 @@ export function ComparisonBar({
   onCompare: () => void;
   compareRef: RefObject<HTMLButtonElement | null>;
 }) {
+  const barRef = useRef<HTMLElement>(null);
+  // The tray is fixed to the viewport, so reserve its height to keep content reachable.
+  useEffect(() => {
+    const bar = barRef.current;
+    const root = document.documentElement;
+    if (!bar) return;
+    const observer = new ResizeObserver(() =>
+      root.style.setProperty("--compare-tray-height", `${bar.offsetHeight}px`),
+    );
+    observer.observe(bar);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--compare-tray-height");
+    };
+  }, []);
   return (
-    <section className="comparison-bar" aria-label="Comparison selection">
-      <div className="comparison-bar-heading">
-        <strong>
-          {entries.length}/{comparisonLimit} selected
-        </strong>
-        <span>Select 2–4 listings. No AI quota used.</span>
-      </div>
-      <ul>
-        {entries.map((item) => (
-          <li key={item.id}>
-            <span title={item.title}>{item.title}</span>
-            <button
-              aria-label={`Remove ${item.title} from comparison`}
-              onClick={() => onRemove(item.id)}
-            >
-              <X size={13} />
-            </button>
-          </li>
-        ))}
-      </ul>
-      <div className="comparison-bar-actions">
-        <button onClick={onClear}>Clear selection</button>
-        <Button ref={compareRef} size="sm" disabled={entries.length < 2} onClick={onCompare}>
-          <Columns2 size={14} /> Compare ({entries.length})
-        </Button>
+    <section ref={barRef} className="comparison-bar" aria-label="Comparison selection">
+      <div className="comparison-bar-inner">
+        <div className="comparison-bar-heading">
+          <strong>
+            {entries.length}/{comparisonLimit} selected
+          </strong>
+          <span>Select 2–4 listings. No AI quota used.</span>
+        </div>
+        <ul>
+          {entries.map((item) => (
+            <li key={item.id}>
+              <span title={item.title}>{item.title}</span>
+              <button
+                aria-label={`Remove ${item.title} from comparison`}
+                onClick={() => onRemove(item.id)}
+              >
+                <X size={13} />
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="comparison-bar-actions">
+          <button onClick={onClear}>Clear selection</button>
+          <Button ref={compareRef} size="sm" disabled={entries.length < 2} onClick={onCompare}>
+            <Columns2 size={14} /> Compare ({entries.length})
+          </Button>
+        </div>
       </div>
     </section>
   );

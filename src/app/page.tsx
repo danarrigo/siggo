@@ -1,6 +1,6 @@
 import { Dashboard } from "@/components/dashboard";
 import { authConfigured, localPreview } from "@/lib/auth";
-import { defaultWorkspace } from "@/lib/model";
+import { clientCatalog, defaultWorkspace } from "@/lib/model";
 import { assistantConfigured } from "@/lib/assistant-server";
 import { currentUser, loadCatalog, loadWorkspace } from "@/lib/server";
 
@@ -16,19 +16,15 @@ export default async function Home() {
   const now = Date.now();
   return (
     <Dashboard
-      catalog={{
-        competitions: catalog.competitions,
-        sources: catalog.sources,
-        updatedAt: catalog.updatedAt,
-      }}
+      catalog={clientCatalog(catalog)}
       initialWorkspace={workspace}
       mode={user ? "cloud" : "local"}
       guest={!user && !preview}
       canSignIn={authReady && !user}
       canRefresh={Boolean(user) || preview}
       now={now}
-      testData={preview && process.env.SIGNAL_E2E === "1"}
-      assistantEnabled={user ? assistantConfigured() : preview && process.env.SIGNAL_E2E === "1"}
+      testData={preview && process.env.SIGGO_E2E === "1"}
+      assistantEnabled={user ? assistantConfigured() : preview && process.env.SIGGO_E2E === "1"}
     />
   );
 }

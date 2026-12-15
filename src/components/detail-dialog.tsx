@@ -20,6 +20,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { canonicalUrl, type Competition, type ParticipationPlan, type Profile } from "@/lib/model";
 import { formatDate } from "@/lib/ranking";
+import { categoryExplainers, effortLabel, effortOf } from "@/lib/choose";
 import type { Ranked } from "./competition-card";
 import { CompetitionCover } from "./competition-cover";
 import { ParticipationPlanEditor } from "./participation-plan";
@@ -150,6 +151,18 @@ export function DetailDialog({
           </Button>
           {!onAsk && <span>AI uses current public listings only.</span>}
         </div>
+        <section className="what-this-is" aria-labelledby="what-this-is-heading">
+          <h3 id="what-this-is-heading">What this is</h3>
+          <p>
+            <strong>{item.category}.</strong> {categoryExplainers[item.category]}
+          </p>
+          <p>
+            <strong>{effortLabel(item)}.</strong>{" "}
+            {effortOf(item)
+              ? "Estimated from the published start and end dates."
+              : "The start or end date is not published, so the time commitment is unknown."}
+          </p>
+        </section>
         {(snapshot || archived) && (
           <div className="saved-snapshot-notice">
             <strong>{archived ? "Archived saved listing" : "Saved snapshot"}</strong>

@@ -34,7 +34,7 @@ The diagram shows data dependencies, not a single database transaction. Saved tr
 4. Reconcile saved snapshots and date changes for private workspaces.
 5. Publish the refreshed durable catalog and invalidate its cached view.
 
-A tracking persistence failure leaves the previous public snapshot available. Failed sources can retain previous records with explicit unavailable/stale metadata; memory recovery alone is not durable storage.
+Saved items are reconciled up to 8 workspaces at a time, and one workspace's tracking failure is logged without blocking the others. The refreshed catalog is published even when some workspaces fail; a failed workspace can lose the last-known details of a saved listing that disappeared in that refresh, but its notes and plans are kept. Failed sources can retain previous records with explicit unavailable/stale metadata; memory recovery alone is not durable storage.
 
 Source collection does not use a user's profile to decide catalog membership. Personalization ranks the available discovery set in the client. Its reasons and cautions are visible, while eligibility remains a sourced fact or an explicit unknown.
 
@@ -108,6 +108,6 @@ Implementation and integration tests are the authority for these boundaries. [De
 
 ## Compatibility
 
-The brand is Siggo, while selected legacy identifiers remain deliberate compatibility contracts: older browser storage, the Better Auth cookie prefix, historical source identities, and the `SIGNAL_E2E` test switch. Renaming them for cosmetic consistency can discard a workspace or invalidate an existing session.
+The brand is Siggo, while selected legacy identifiers remain deliberate compatibility contracts: older browser storage, the Better Auth cookie prefix, and historical source identities. Renaming them for cosmetic consistency can discard a workspace or invalidate an existing session.
 
 Keep database changes generated through Drizzle. Existing snapshot/history features fit the JSONB schema; do not add a service or migration merely to rearrange application state.

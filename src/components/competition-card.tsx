@@ -10,6 +10,7 @@ import {
   isActive,
 } from "@/lib/model";
 import { formatDate, relativeDeadline, type rankCompetition } from "@/lib/ranking";
+import { categoryExplainers, effortLabel, glanceFacts } from "@/lib/choose";
 import { CompetitionCover } from "./competition-cover";
 
 export type Ranked = ReturnType<typeof rankCompetition>;
@@ -93,12 +94,10 @@ export function CompetitionCard({
         : relative === "Time/zone unlisted"
           ? `${dateKind} · time unlisted`
           : dateKind;
-  const closed =
-    item.registrationOpen === false ||
-    Boolean(item.registrationEndsAt && deadlineTime(item.registrationEndsAt) <= now);
   const soon =
     !archived && Boolean(end && deadlineTime(end) > now && deadlineTime(end) - now < 7 * 86400000);
   const reward = item.reward?.replace(/\b(usd|eur|gbp)\b/gi, (currency) => currency.toUpperCase());
+  const facts = glanceFacts(item, now);
 
   return (
     <article
@@ -114,7 +113,11 @@ export function CompetitionCard({
           <span className="meta-divider" aria-hidden="true">
             /
           </span>
-          <span>{categoryNames[item.category]}</span>
+          <span className="category-name" title={categoryExplainers[item.category]}>
+            {categoryNames[item.category]}
+            <span className="sr-only">: {categoryExplainers[item.category]}</span>
+          </span>
+          <span className="effort-label">{effortLabel(item)}</span>
           {item.metadataSource && <span>via {item.metadataSource.name}</span>}
           {isNew && <span className="new-listing">New</span>}
           {hasNote && <span className="note-indicator">Has note</span>}
@@ -127,11 +130,23 @@ export function CompetitionCard({
           )}
           {archived && !snapshot && <span className="snapshot-indicator">Archived</span>}
           {snapshot && <span className="snapshot-indicator">Saved snapshot</span>}
-          {!archived && closed && <span className="registration-closed">Registration closed</span>}
         </div>
         <h2>
           <button onClick={onOpen}>{item.title}</button>
         </h2>
+        <ul className="card-facts" aria-label={`At a glance: ${item.title}`}>
+          <li>{facts.format}</li>
+          <li>{facts.cost}</li>
+          <li className={`fact-prize ${facts.hasPrize ? "" : "not-published"}`} title={facts.prize}>
+            {facts.hasPrize ? reward : facts.prize}
+          </li>
+          <li>{facts.timeLeft}</li>
+          <li className={`fact-registration registration-${facts.registration}`}>
+            {facts.registration === "unknown"
+              ? "Registration unknown"
+              : `Registration ${facts.registration}`}
+          </li>
+        </ul>
         <p className="competition-description">
           {item.description ||
             "Task details and participation rules are on the official event page."}
@@ -146,7 +161,6 @@ export function CompetitionCard({
           </div>
         )}
         <div className="competition-details">
-          <span>{item.participation}</span>
           <button
             className="why-button"
             onClick={onOpen}

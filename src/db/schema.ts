@@ -1,4 +1,12 @@
-import { boolean, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
 import type { Catalog, Workspace } from "@/lib/model";
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).defaultNow().notNull();
@@ -65,5 +73,6 @@ export const workspaces = pgTable("workspace", {
     .primaryKey()
     .references(() => user.id, { onDelete: "cascade" }),
   data: jsonb("data").$type<Workspace>().notNull(),
+  version: integer("version").default(0).notNull(),
   updatedAt: updatedAt(),
 });

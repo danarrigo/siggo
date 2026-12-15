@@ -227,6 +227,9 @@ test("participation progress and private tasks persist, filter Saved, and protec
   ).toEqual([]);
   await page.reload();
   await expect(page.getByRole("textbox", { name: "Search competitions" })).toBeEnabled();
+  await expect(
+    page.getByRole("combobox", { name: "Filter saved by progress", exact: true }),
+  ).toHaveValue("Preparing");
   await page.getByRole("button", { name: finance, exact: true }).click();
   dialog = page.getByRole("dialog");
   plan = dialog.getByRole("region", { name: "Private participation plan" });
@@ -241,6 +244,9 @@ test("participation progress and private tasks persist, filter Saved, and protec
     .selectOption("Submitted");
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: /^Saved/ }).click();
+  await page
+    .getByRole("combobox", { name: "Filter saved by progress", exact: true })
+    .selectOption("all");
   await expect(page.getByRole("button", { name: finance, exact: true })).toBeVisible();
   await page.getByRole("button", { name: /^Archive/ }).click();
   await expect(page.getByRole("button", { name: finance, exact: true })).toHaveCount(0);

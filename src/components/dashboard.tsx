@@ -1,69 +1,50 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import { createAuthClient } from "better-auth/react";
-import {
-  ArrowUpRight,
-  Bell,
-  Check,
-  ChevronDown,
-  Loader2,
-  LogIn,
-  LogOut,
-  MessageCircle,
-  Plus,
-  RefreshCw,
-  Search,
-  Settings2,
-  X,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import {
   type Catalog,
   type Competition,
-  type ParticipationPlan,
-  participationStages,
   type ManualCompetition,
   type Workspace,
   canonicalUrl,
-  categories,
   deadlineTime,
   displayDeadline,
   isActive,
 } from "@/lib/model";
 import { formatDate, rankCompetition } from "@/lib/ranking";
+import { effortOf, matchesFormat, matchesGoal } from "@/lib/choose";
 import { CompetitionCard } from "./competition-card";
-import { TopicFilter } from "./topic-filter";
 import { PreferencesDialog } from "./preferences-dialog";
 import { DetailDialog } from "./detail-dialog";
-import { SourceCoverage, sourceState } from "./source-coverage";
+import { sourceState } from "./source-coverage";
 import { ManualCompetitionDialog } from "./manual-competition-dialog";
 import { RemindersDialog } from "./reminders-dialog";
-import { createWorkspaceStore } from "@/lib/workspace-store";
 import {
   deadlineReminders,
   isNewCompetition,
   withoutManualCompetition,
-  withParticipationPlan,
   workspaceCompetitions,
 } from "@/lib/workspace";
-import { competitionLibrary, toggleSavedCompetition } from "@/lib/saved-competitions";
+import { competitionLibrary } from "@/lib/saved-competitions";
 import { UnavailableSavedCompetition } from "./unavailable-saved-competition";
 import { AskSiggo, type AssistantFocus } from "./ask-siggo";
-import { ComparisonBar, ComparisonDialog, comparisonLimit } from "./comparison";
+import { ComparisonBar, ComparisonDialog } from "./comparison";
+import { useClock } from "./directory/use-clock";
+import { useFilters } from "./directory/use-filters";
+import { useComparison } from "./directory/use-comparison";
+import { useWorkspacePersistence } from "./directory/use-workspace-persistence";
+import { Masthead } from "./directory/masthead";
+import { DirectoryHeading } from "./directory/directory-heading";
+import { SavedControls, ViewRow } from "./directory/view-controls";
+import { FilterToolbar } from "./directory/filter-toolbar";
+import { CompetitionResults } from "./directory/competition-results";
+import { StatusToast } from "./directory/status-toast";
+import { HelpMeChoose } from "./directory/help-me-choose";
+import { CoverageDialog, type FeedbackAction, FeedbackDialog } from "./directory/directory-dialogs";
 
 const authClient = createAuthClient();
-type View = "For you" | "All competitions" | "Saved" | "New" | "Less relevant";
 
 export function Dashboard({
   catalog,
@@ -87,49 +68,23 @@ export function Dashboard({
   assistantEnabled?: boolean;
 }) {
   const router = useRouter();
-  const [clientNow, setClientNow] = useState(serverNow);
-  const now = Math.max(serverNow, clientNow);
-  useEffect(() => {
-    const tick = () => setClientNow(Date.now());
-    const timer = window.setInterval(tick, 60_000);
-    document.addEventListener("visibilitychange", tick);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", tick);
-    };
-  }, []);
-  const [store] = useState(() =>
-    createWorkspaceStore(initialWorkspace, mode, now, catalog.competitions),
-  );
-  useEffect(
-    () => store.synchronize(catalog.competitions, initialWorkspace),
-    [store, catalog.competitions, initialWorkspace],
-  );
-  const {
-    workspace,
-    since,
-    status: saveStatus,
-    unsynced,
-    ready,
-  } = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getServerSnapshot);
-  const [view, setView] = useState<View>("For you");
-  const [savedView, setSavedView] = useState<"active" | "archive">("active");
-  const [query, setQuery] = useState("");
-  const [selectedTopics, setSelectedTopics] = useState<string[]>([]);
-  const [category, setCategory] = useState("All types");
-  const [source, setSource] = useState("all");
-  const [sort, setSort] = useState("relevance");
-  const [limit, setLimit] = useState(18);
+  const now = useClock(serverNow);
+  const persistence = useWorkspacePersistence({
+    competitions: catalog.competitions,
+    initialWorkspace,
+    mode,
+    now,
+  });
+  const { store, workspace, since, status: saveStatus, unsynced, ready } = persistence;
+  const { persist, syncMessage, setSyncMessage } = persistence;
+  const filters = useFilters();
+  const { view, savedView, query, topics: selectedTopics, category, source, sort } = filters;
+  const { effort, format, goal } = filters;
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantSession, setAssistantSession] = useState<{ key: number; focus?: AssistantFocus }>(
     { key: 0 },
   );
-  const [comparisonIds, setComparisonIds] = useState<string[]>([]);
-  const [comparisonOpen, setComparisonOpen] = useState(false);
-  const [progressFilter, setProgressFilter] = useState("all");
-  const [feedbackAction, setFeedbackAction] = useState<
-    { kind: "dismiss"; item: Competition } | { kind: "reset" } | null
-  >(null);
+  const [feedbackAction, setFeedbackAction] = useState<FeedbackAction | null>(null);
   const [feedbackUndo, setFeedbackUndo] = useState<{ id: string; title: string } | null>(null);
   const undoItem =
     feedbackUndo && workspace.dismissed.includes(feedbackUndo.id) ? feedbackUndo : null;
@@ -138,16 +93,14 @@ export function Dashboard({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [manualEditor, setManualEditor] = useState<ManualCompetition | "new" | null>(null);
   const [remindersOpen, setRemindersOpen] = useState(false);
-  const [syncMessage, setSyncMessage] = useState("");
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const searchRef = useRef<HTMLInputElement>(null);
   const assistantTriggerRef = useRef<HTMLButtonElement>(null);
-  const compareTriggerRef = useRef<HTMLButtonElement>(null);
-  const comparisonReturnFocusRef = useRef<HTMLElement | null>(null);
   const library = useMemo(
     () => competitionLibrary(catalog.competitions, workspace, now),
     [catalog.competitions, workspace, now],
   );
+  const comparison = useComparison(library, assistantTriggerRef);
   const items = useMemo(
     () => workspaceCompetitions(catalog.competitions, workspace, now),
     [catalog.competitions, workspace, now],
@@ -174,15 +127,11 @@ export function Dashboard({
   );
   const canAsk = (item: Competition) =>
     publicIds.has(item.id) && item.id.length <= 250 && !snapshotOnly(item) && isActive(item, now);
-  const comparisonItems = comparisonIds.flatMap((id) => {
-    const item = library.find((item) => item.id === id);
-    return item ? [item] : [];
-  });
   const matchesProgress = (id: string) =>
-    progressFilter === "all" ||
-    (progressFilter === "untracked"
+    filters.progress === "all" ||
+    (filters.progress === "untracked"
       ? !Object.hasOwn(workspace.participationPlans, id)
-      : workspace.participationPlans[id]?.stage === progressFilter);
+      : workspace.participationPlans[id]?.stage === filters.progress);
   const newCount = items.filter((item) => isNewCompetition(item, since, now)).length;
   const ranked = useMemo(
     () => library.map((item) => ({ item, rank: rankCompetition(item, workspace, items, now) })),
@@ -212,18 +161,24 @@ export function Dashboard({
       if (source !== "all" && item.source !== source) return false;
       if (selectedTopics.length > 0 && !selectedTopics.some((topic) => item.tags.includes(topic)))
         return false;
+      if (effort !== "any" && effortOf(item) !== effort) return false;
+      if (format !== "any" && !matchesFormat(item, format)) return false;
       return [item.title, item.description, item.organizer, item.source, ...item.tags]
         .join(" ")
         .toLowerCase()
         .includes(query.toLowerCase().trim());
     })
-    .sort((a, b) =>
-      sort === "relevance"
-        ? b.rank.score - a.rank.score || a.item.title.localeCompare(b.item.title)
-        : ((displayDeadline(a.item) ? deadlineTime(displayDeadline(a.item)!) : Infinity) -
-            (displayDeadline(b.item) ? deadlineTime(displayDeadline(b.item)!) : Infinity)) *
-            (view === "Saved" && savedView === "archive" ? -1 : 1) ||
-          a.item.title.localeCompare(b.item.title),
+    .sort(
+      (a, b) =>
+        (goal === "any"
+          ? 0
+          : Number(matchesGoal(b.item, goal)) - Number(matchesGoal(a.item, goal))) ||
+        (sort === "relevance"
+          ? b.rank.score - a.rank.score || a.item.title.localeCompare(b.item.title)
+          : ((displayDeadline(a.item) ? deadlineTime(displayDeadline(a.item)!) : Infinity) -
+              (displayDeadline(b.item) ? deadlineTime(displayDeadline(b.item)!) : Infinity)) *
+              (view === "Saved" && savedView === "archive" ? -1 : 1) ||
+            a.item.title.localeCompare(b.item.title)),
     );
   const selected = ranked.find(({ item }) => item.id === selectedId);
   const selectedManual = workspace.manualCompetitions.find((item) => item.id === selectedId);
@@ -242,7 +197,9 @@ export function Dashboard({
     view === "Saved" &&
     savedView === "active" &&
     category === "All types" &&
-    selectedTopics.length === 0
+    selectedTopics.length === 0 &&
+    effort === "any" &&
+    format === "any"
       ? unavailableIds.filter(
           (id) =>
             (source === "all" || id.startsWith(`${source}:`)) &&
@@ -250,12 +207,6 @@ export function Dashboard({
             `${id} ${workspace.notes[id] ?? ""}`.toLowerCase().includes(query.toLowerCase().trim()),
         )
       : [];
-  const hasFilters =
-    query ||
-    category !== "All types" ||
-    source !== "all" ||
-    selectedTopics.length > 0 ||
-    (view === "Saved" && progressFilter !== "all");
 
   function openAssistant(item?: Competition) {
     setAssistantSession((previous) =>
@@ -264,47 +215,11 @@ export function Dashboard({
         : { key: previous.key + 1, focus: item ? { id: item.id, title: item.title } : undefined },
     );
     setSelectedId(null);
-    setComparisonOpen(false);
+    comparison.close();
     setAssistantOpen(true);
   }
-  function toggleComparison(id: string) {
-    const next = comparisonIds.includes(id)
-      ? comparisonIds.filter((other) => other !== id)
-      : [...comparisonIds, id];
-    if (next.length > comparisonLimit) return;
-    // Choose the fallback before React disables the comparison trigger during unmount.
-    if (next.length < 2) comparisonReturnFocusRef.current = assistantTriggerRef.current;
-    setComparisonIds(next);
-    if (next.length < 2) setComparisonOpen(false);
-  }
-  function savePlan(id: string, plan: ParticipationPlan | null) {
-    return persist((previous) =>
-      withParticipationPlan(
-        previous,
-        id,
-        plan,
-        library.find((item) => item.id === id),
-      ),
-    );
-  }
-
-  function changeView(next: View) {
-    setView(next);
-    setLimit(18);
-    setSort(
-      next === "All competitions" || (next === "Saved" && savedView === "archive")
-        ? "deadline"
-        : "relevance",
-    );
-  }
-  function persist(change: (previous: Workspace) => Workspace) {
-    setSyncMessage("");
-    return store.update(change);
-  }
-  function toggleSaved(id: string) {
-    const item = library.find((item) => item.id === id);
-    if (item) persist((previous) => toggleSavedCompetition(previous, item));
-  }
+  const toggleSaved = (id: string) => persistence.toggleSaved(library, id);
+  const savePlan = persistence.savePlan.bind(null, library);
   function toggleDismissed(id: string) {
     if (!workspace.dismissed.includes(id)) {
       const item = library.find((item) => item.id === id);
@@ -316,44 +231,13 @@ export function Dashboard({
       dismissed: previous.dismissed.filter((item) => item !== id),
     }));
   }
-  function saveNote(id: string, note: string) {
-    return persist((previous) => {
-      const notes = { ...previous.notes };
-      if (note.trim()) notes[id] = note;
-      else delete notes[id];
-      return { ...previous, notes };
-    });
-  }
   function saveManual(item: ManualCompetition) {
-    const duplicate = items.find(
-      (other) => other.id !== item.id && canonicalUrl(other.url) === canonicalUrl(item.url),
-    );
-    if (duplicate) {
-      if (workspace.manualCompetitions.some((other) => other.id === item.id)) {
-        setSyncMessage(
-          "That link is already listed. Keep a distinct URL for this personal listing.",
-        );
-        return false;
-      }
-      if (
-        !persist((previous) => ({
-          ...previous,
-          saved: [...new Set([...previous.saved, duplicate.id])],
-        }))
-      )
-        return false;
-      setSelectedId(duplicate.id);
-      setSyncMessage("That link is already listed. Saved the existing competition instead.");
+    const result = persistence.saveManual(items, item);
+    if (typeof result === "object") {
+      setSelectedId(result.duplicate);
       return true;
     }
-    return persist((previous) => ({
-      ...previous,
-      manualCompetitions: [
-        ...previous.manualCompetitions.filter((other) => other.id !== item.id),
-        item,
-      ],
-      saved: [...new Set([...previous.saved, item.id])],
-    }));
+    return result;
   }
   async function refresh() {
     setSyncing(true);
@@ -373,13 +257,13 @@ export function Dashboard({
       setSyncing(false);
     }
   }
-  function clearFilters() {
-    setQuery("");
-    setSelectedTopics([]);
-    setCategory("All types");
-    setSource("all");
-    setProgressFilter("all");
-    setLimit(18);
+  async function signIn() {
+    try {
+      const result = await authClient.signIn.social({ provider: "github", callbackURL: "/" });
+      if (result.error) setSyncMessage("Could not sign in. Check GitHub OAuth and allowed email.");
+    } catch {
+      setSyncMessage("Sign-in is unavailable. Please try again.");
+    }
   }
 
   return (
@@ -387,181 +271,54 @@ export function Dashboard({
       <a className="skip-link" href="#main">
         Skip to competitions
       </a>
-      <header className="masthead">
-        <div className="masthead-inner">
-          <Link href="/" className="brand" aria-label="Siggo home">
-            siggo
-            <span className="brand-rule" aria-hidden="true" />
-          </Link>
-          <span className="masthead-description">Competition index</span>
-          <div className="masthead-actions">
-            <span className={`workspace-mode ${testData ? "test-mode" : ""}`}>
-              {testData
-                ? "Test data"
-                : mode === "local"
-                  ? guest
-                    ? "Guest"
-                    : "Local preview"
-                  : "Private"}
-            </span>
-            <button
-              className="reminders-trigger"
-              aria-label={`View deadline reminders and updates${updateCount ? ` (${updateCount})` : ""}`}
-              onClick={() => setRemindersOpen(true)}
-            >
-              <Bell size={17} />
-              {updateCount > 0 && <span>{updateCount}</span>}
-            </button>
-            <button
-              onClick={() => setCoverageOpen(true)}
-              aria-label="View source coverage"
-              className="header-button"
-            >
-              Sources{" "}
-              <span>
-                {liveSources}/{currentSources.length}
-              </span>
-            </button>
-            <button
-              onClick={() => setPreferencesOpen(true)}
-              aria-label="Open preferences"
-              className="header-button preferences-button"
-            >
-              <Settings2 size={16} className="preference-icon" />
-              <span className="preferences-label">Preferences</span>
-            </button>
-            {canSignIn && mode === "local" && (
-              <button
-                className="header-button"
-                aria-label="Sign in"
-                onClick={async () => {
-                  try {
-                    const result = await authClient.signIn.social({
-                      provider: "github",
-                      callbackURL: "/",
-                    });
-                    if (result.error)
-                      setSyncMessage("Could not sign in. Check GitHub OAuth and allowed email.");
-                  } catch {
-                    setSyncMessage("Sign-in is unavailable. Please try again.");
-                  }
-                }}
-              >
-                <LogIn size={15} />
-                <span>Sign in</span>
-              </button>
-            )}
-            {mode === "cloud" && (
-              <button
-                className="header-icon"
-                aria-label="Sign out"
-                onClick={async () => {
-                  await authClient.signOut();
-                  router.refresh();
-                }}
-              >
-                <LogOut size={16} />
-              </button>
-            )}
-          </div>
-        </div>
-      </header>
+      <Masthead
+        testData={testData}
+        mode={mode}
+        guest={guest}
+        canSignIn={canSignIn}
+        updateCount={updateCount}
+        liveSources={liveSources}
+        sourceCount={currentSources.length}
+        onReminders={() => setRemindersOpen(true)}
+        onCoverage={() => setCoverageOpen(true)}
+        onPreferences={() => setPreferencesOpen(true)}
+        onSignIn={signIn}
+        onSignOut={async () => {
+          await authClient.signOut();
+          router.refresh();
+        }}
+      />
       <main id="main" className="directory-main">
-        <section className="directory-heading">
-          <div>
-            <div className="heading-title">
-              <h1>
-                <span className="text-highlight">Competitions</span>
-              </h1>
-              <Button
-                variant="outline"
-                className="add-competition"
-                aria-label="Add competition"
-                onClick={() => setManualEditor("new")}
-              >
-                <Plus size={15} />
-                <span>Add</span>
-              </Button>
-            </div>
-            <p className="directory-intro">
-              {view === "Saved" && savedView === "archive"
-                ? "Ended saved competitions, with your notes and plans kept."
-                : "Active and upcoming, across your connected sources."}
-            </p>
-          </div>
-          <div className="directory-heading-actions">
-            <div className="profile-summary">
-              <span>
-                {workspace.profile.country}
-                {workspace.profile.student ? " / Student" : ""}
-              </span>
-              <button onClick={() => setPreferencesOpen(true)} aria-label="Edit interests">
-                {workspace.profile.interests.length
-                  ? workspace.profile.interests.slice(0, 3).join(" · ")
-                  : "Set your interests"}
-                <ArrowUpRight size={13} />
-              </button>
-            </div>
-            <button
-              ref={assistantTriggerRef}
-              className="assistant-trigger"
-              aria-label="Ask Siggo"
-              onClick={() => openAssistant()}
-            >
-              <MessageCircle size={16} />
-              <span>Ask Siggo</span>
-            </button>
-          </div>
-        </section>
-        {comparisonIds.length > 0 && (
+        <DirectoryHeading
+          archive={view === "Saved" && savedView === "archive"}
+          profile={workspace.profile}
+          assistantTriggerRef={assistantTriggerRef}
+          onAdd={() => setManualEditor("new")}
+          onPreferences={() => setPreferencesOpen(true)}
+          onAsk={() => openAssistant()}
+        />
+        {comparison.ids.length > 0 && (
           <ComparisonBar
-            entries={comparisonIds.map((id) => ({
+            entries={comparison.ids.map((id) => ({
               id,
               title: library.find((item) => item.id === id)?.title ?? "Listing unavailable",
             }))}
-            onRemove={toggleComparison}
-            onClear={() => {
-              setComparisonIds([]);
-              setComparisonOpen(false);
-            }}
-            onCompare={() => {
-              comparisonReturnFocusRef.current = compareTriggerRef.current;
-              setComparisonOpen(true);
-            }}
-            compareRef={compareTriggerRef}
+            onRemove={comparison.toggle}
+            onClear={comparison.clear}
+            onCompare={comparison.openComparison}
+            compareRef={comparison.triggerRef}
           />
         )}
         <section className="discovery-panel" aria-label="Competition discovery">
-          <div className="view-row">
-            <nav className="view-tabs" aria-label="Catalog view">
-              {(["For you", "All competitions", "Saved", "New", "Less relevant"] as const).map(
-                (tab) => (
-                  <button
-                    key={tab}
-                    aria-current={view === tab ? "page" : undefined}
-                    className={view === tab ? "active" : ""}
-                    onClick={() => changeView(tab)}
-                  >
-                    {tab}
-                    {tab === "Saved" && <span>{savedCount}</span>}
-                    {tab === "New" && <span>{newCount}</span>}
-                    {tab === "Less relevant" && <span>{workspace.dismissed.length}</span>}
-                  </button>
-                ),
-              )}
-            </nav>
-            {canRefresh && (
-              <button
-                className="refresh-button"
-                onClick={refresh}
-                disabled={syncing}
-                aria-label="Refresh sources"
-              >
-                <RefreshCw size={14} className={syncing ? "spin" : ""} />
-                <span>{syncing ? "Checking…" : "Refresh"}</span>
-              </button>
-            )}
-          </div>
+          <ViewRow
+            filters={filters}
+            savedCount={savedCount}
+            newCount={newCount}
+            dismissedCount={workspace.dismissed.length}
+            canRefresh={canRefresh}
+            syncing={syncing}
+            onRefresh={refresh}
+          />
           {view === "New" && (
             <div className="new-listings-summary">
               <p>Discovered since your previous visit. Your first visit establishes a baseline.</p>
@@ -576,172 +333,20 @@ export function Dashboard({
             </p>
           )}
           {view === "Saved" && (
-            <div className="saved-view-controls" role="group" aria-label="Saved competition status">
-              {(["active", "archive"] as const).map((tab) => (
-                <button
-                  key={tab}
-                  aria-pressed={savedView === tab}
-                  onClick={() => {
-                    setSavedView(tab);
-                    setSort(tab === "archive" ? "deadline" : "relevance");
-                    setLimit(18);
-                  }}
-                >
-                  {tab === "active" ? "Current" : "Archive"}{" "}
-                  <span>{tab === "active" ? savedCount - archivedCount : archivedCount}</span>
-                </button>
-              ))}
-              <p>
-                {savedView === "archive"
-                  ? "Ended listings stay here with notes and plans."
-                  : "A missing listing is not assumed ended."}
-              </p>
-            </div>
-          )}
-          {view === "Saved" && (
-            <label className="progress-filter">
-              Participation progress
-              <select
-                aria-label="Filter saved by progress"
-                value={progressFilter}
-                onChange={(event) => {
-                  setProgressFilter(event.target.value);
-                  setLimit(18);
-                }}
-              >
-                <option value="all">All progress</option>
-                <option value="untracked">Not tracking</option>
-                {participationStages.map((stage) => (
-                  <option key={stage}>{stage}</option>
-                ))}
-              </select>
-            </label>
-          )}
-          <div className="filter-toolbar">
-            <div className="search-row">
-              <Search size={17} />
-              <input
-                ref={searchRef}
-                aria-label="Search competitions"
-                disabled={!ready}
-                placeholder="Search title, topic, or organizer"
-                value={query}
-                onChange={(event) => {
-                  setQuery(event.target.value);
-                  setLimit(18);
-                }}
-              />
-              {query && (
-                <button
-                  aria-label="Clear search"
-                  onClick={() => {
-                    setQuery("");
-                    searchRef.current?.focus();
-                  }}
-                >
-                  <X size={15} />
-                </button>
-              )}
-            </div>
-            <label className="select-filter">
-              <span className="sr-only">Filter by source</span>
-              <select
-                value={source}
-                disabled={!ready}
-                onChange={(event) => {
-                  setSource(event.target.value);
-                  setLimit(18);
-                }}
-              >
-                <option value="all">All sources</option>
-                <option value="manual">Added by you</option>
-                {currentSources
-                  .filter((item) => item.state !== "manual")
-                  .map((item) => (
-                    <option value={item.id} key={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <TopicFilter
-              topics={topics}
-              selected={selectedTopics}
-              disabled={!ready || topics.length === 0}
-              onChange={(topics) => {
-                setSelectedTopics(topics);
-                setLimit(18);
-              }}
+            <SavedControls
+              filters={filters}
+              savedCount={savedCount}
+              archivedCount={archivedCount}
             />
-            <label className="select-filter sort-filter">
-              <span className="sr-only">Sort opportunities</span>
-              <select
-                disabled={!ready}
-                value={sort}
-                onChange={(event) => setSort(event.target.value)}
-              >
-                <option value="relevance">Relevance</option>
-                <option value="deadline">
-                  {view === "Saved" && savedView === "archive" ? "Recently ended" : "Nearest date"}
-                </option>
-              </select>
-            </label>
-          </div>
-          {selectedTopics.length > 0 && (
-            <div className="selected-topics" role="group" aria-label="Selected topics">
-              {selectedTopics.map((topic) => (
-                <button
-                  key={topic}
-                  aria-label={`Remove topic: ${topic}`}
-                  onClick={() => {
-                    setSelectedTopics((previous) => previous.filter((value) => value !== topic));
-                    setLimit(18);
-                  }}
-                >
-                  {topic}
-                  <X size={12} aria-hidden="true" />
-                </button>
-              ))}
-            </div>
           )}
-          <div className="results-heading">
-            <div className="category-filters" aria-label="Competition type">
-              {["All types", ...categories].map((type) => (
-                <button
-                  key={type}
-                  aria-pressed={category === type}
-                  className={category === type ? "selected" : ""}
-                  onClick={() => {
-                    setCategory(type);
-                    setLimit(18);
-                  }}
-                >
-                  {type === "ML / Data science"
-                    ? "ML / Data"
-                    : type === "Research challenge"
-                      ? "Research"
-                      : type === "Hackathon"
-                        ? "Hackathons"
-                        : type}
-                </button>
-              ))}
-            </div>
-            <p className="results-count" aria-live="polite">
-              <strong>{visible.length + unavailable.length}</strong>{" "}
-              {view === "Saved"
-                ? savedView === "archive"
-                  ? "archived"
-                  : "saved"
-                : visible.length === 1
-                  ? "competition"
-                  : "competitions"}
-            </p>
-          </div>
-          {hasFilters && (
-            <div className="active-filters">
-              <button onClick={clearFilters}>Clear filters</button>
-            </div>
-          )}
+          <FilterToolbar
+            filters={filters}
+            ready={ready}
+            sources={currentSources}
+            topics={topics}
+            resultCount={visible.length + unavailable.length}
+            onHelp={() => setPickerOpen(true)}
+          />
           {workspace.dismissed.length > 0 && (
             <div className="feedback-toolbar">
               <span>{workspace.dismissed.length} marked less relevant</span>
@@ -750,14 +355,14 @@ export function Dashboard({
               </button>
             </div>
           )}
-          <div className="list-labels" aria-hidden="true">
-            <span>COMPETITION</span>
-            <span>{view === "Saved" && savedView === "archive" ? "ENDED" : "DATE"}</span>
-            <span>PRIZE / REWARD</span>
-            <span />
-          </div>
-          <div className="competition-list">
-            {visible.slice(0, limit).map(({ item }, index) => (
+          <CompetitionResults
+            filters={filters}
+            visibleCount={visible.length}
+            catalogEmpty={!items.length}
+            missingFeedbackIds={missingFeedbackIds}
+            onRestoreFeedback={toggleDismissed}
+            onCoverage={() => setCoverageOpen(true)}
+            cards={visible.slice(0, filters.limit).map(({ item }, index) => (
               <CompetitionCard
                 key={item.id}
                 item={item}
@@ -769,105 +374,32 @@ export function Dashboard({
                 hasNote={Boolean(workspace.notes[item.id])}
                 snapshot={snapshotOnly(item)}
                 plan={workspace.participationPlans[item.id]}
-                compared={comparisonIds.includes(item.id)}
-                compareDisabled={
-                  !comparisonIds.includes(item.id) && comparisonIds.length >= comparisonLimit
-                }
-                onCompare={() => toggleComparison(item.id)}
+                compared={comparison.includes(item.id)}
+                compareDisabled={comparison.disabled(item.id)}
+                onCompare={() => comparison.toggle(item.id)}
                 onSave={() => toggleSaved(item.id)}
                 onDismiss={() => toggleDismissed(item.id)}
-                onTopic={(topic) => {
-                  setSelectedTopics((previous) => [...new Set([...previous, topic])]);
-                  setLimit(18);
-                }}
+                onTopic={filters.addTopic}
                 onOpen={() => setSelectedId(item.id)}
               />
             ))}
-          </div>
-          {unavailable.map((id) => (
-            <UnavailableSavedCompetition
-              key={id}
-              id={id}
-              note={workspace.notes[id] ?? ""}
-              plan={workspace.participationPlans[id]}
-              onSavePlan={(plan) => savePlan(id, plan)}
-              onSaveNote={(note) => saveNote(id, note)}
-              onUnsave={() =>
-                persist((previous) => ({
-                  ...previous,
-                  saved: previous.saved.filter((value) => value !== id),
-                }))
-              }
-            />
-          ))}
-          {view === "Less relevant" && missingFeedbackIds.length > 0 && !hasFilters && (
-            <div className="missing-feedback">
-              <p>
-                These marked listings are no longer in the catalog. You can still restore their
-                feedback.
-              </p>
-              {missingFeedbackIds.map((id) => (
-                <div key={id}>
-                  <span>{id}</span>
-                  <button onClick={() => toggleDismissed(id)}>Restore feedback for {id}</button>
-                </div>
-              ))}
-            </div>
-          )}
-          {!visible.length &&
-            !unavailable.length &&
-            !(view === "Less relevant" && missingFeedbackIds.length > 0 && !hasFilters) && (
-              <div className="empty-state">
-                <h2>
-                  {view === "Less relevant" && !hasFilters
-                    ? "No relevance feedback"
-                    : view === "New" && !hasFilters
-                      ? "No new competitions"
-                      : view === "Saved" && !hasFilters
-                        ? savedView === "archive"
-                          ? "No archived competitions"
-                          : "No saved competitions"
-                        : !items.length
-                          ? "No competitions available"
-                          : "No matching competitions"}
-                </h2>
-                <p>
-                  {view === "Less relevant" && !hasFilters
-                    ? "Competitions you mark less relevant will appear here. Restore them individually or reset all feedback."
-                    : view === "New" && !hasFilters
-                      ? "New discoveries will appear here after your next source update."
-                      : view === "Saved" && !hasFilters
-                        ? savedView === "archive"
-                          ? "Ended saved competitions will appear here automatically. Your notes are kept."
-                          : "Use the bookmark beside a competition to save it here."
-                        : !items.length
-                          ? "Check source coverage or try refreshing the catalog."
-                          : "Try a different search or clear the filters."}
-                </p>
-                {!hasFilters && (
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      if (!items.length) setCoverageOpen(true);
-                      else changeView("All competitions");
-                    }}
-                  >
-                    {!items.length ? "View coverage" : "Browse competitions"}
-                  </Button>
-                )}
-              </div>
-            )}
-          {visible.length > limit && (
-            <div className="load-more">
-              <span>
-                Showing {Math.min(limit, visible.length)} of {visible.length}
-              </span>
-              <Button variant="outline" onClick={() => setLimit(limit + 18)}>
-                Show more opportunities
-                <ChevronDown size={14} />
-              </Button>
-            </div>
-          )}
+            unavailable={unavailable.map((id) => (
+              <UnavailableSavedCompetition
+                key={id}
+                id={id}
+                note={workspace.notes[id] ?? ""}
+                plan={workspace.participationPlans[id]}
+                onSavePlan={(plan) => savePlan(id, plan)}
+                onSaveNote={(note) => persistence.saveNote(id, note)}
+                onUnsave={() =>
+                  persist((previous) => ({
+                    ...previous,
+                    saved: previous.saved.filter((value) => value !== id),
+                  }))
+                }
+              />
+            ))}
+          />
         </section>
         <footer className="page-footer">
           <p>
@@ -886,40 +418,30 @@ export function Dashboard({
         </footer>
       </main>
       {(saveStatus || syncMessage || undoItem) && (
-        <div
-          className={`status-toast ${unsynced ? "warning" : ""}`}
-          role="status"
-          aria-live="polite"
-        >
-          {syncing ? <Loader2 size={14} className="spin" /> : <Check size={14} />}
-          <span>
-            {unsynced
+        <StatusToast
+          syncing={syncing}
+          unsynced={unsynced}
+          message={
+            unsynced
               ? saveStatus
               : undoItem
                 ? `Marked less relevant: ${undoItem.title}`
-                : syncMessage || saveStatus}
-          </span>
-          {undoItem && (
-            <button
-              onClick={() => {
-                if (toggleDismissed(undoItem.id)) setFeedbackUndo(null);
-              }}
-            >
-              Undo
-            </button>
-          )}
-          {unsynced && <button onClick={() => store.retry()}>Retry save</button>}
-          <button
-            aria-label="Dismiss status"
-            onClick={() => {
-              store.dismissStatus();
-              setSyncMessage("");
-              setFeedbackUndo(null);
-            }}
-          >
-            <X size={14} />
-          </button>
-        </div>
+                : syncMessage || saveStatus
+          }
+          onUndo={
+            undoItem
+              ? () => {
+                  if (toggleDismissed(undoItem.id)) setFeedbackUndo(null);
+                }
+              : undefined
+          }
+          onRetry={() => store.retry()}
+          onDismiss={() => {
+            store.dismissStatus();
+            setSyncMessage("");
+            setFeedbackUndo(null);
+          }}
+        />
       )}
       <AskSiggo
         key={assistantSession.key}
@@ -930,66 +452,40 @@ export function Dashboard({
         onGeneralChat={() => openAssistant()}
         returnFocus={assistantTriggerRef}
       />
-      {comparisonOpen && (
+      {comparison.open && (
         <ComparisonDialog
-          items={comparisonItems}
-          snapshotIds={new Set(comparisonItems.filter(snapshotOnly).map((item) => item.id))}
+          items={comparison.items}
+          snapshotIds={new Set(comparison.items.filter(snapshotOnly).map((item) => item.id))}
           now={now}
-          onRemove={toggleComparison}
-          onClose={() => setComparisonOpen(false)}
+          onRemove={comparison.toggle}
+          onClose={comparison.close}
           onAsk={openAssistant}
           canAsk={canAsk}
-          returnFocus={() => comparisonReturnFocusRef.current}
+          returnFocus={comparison.returnFocus}
         />
       )}
       {feedbackAction && (
-        <Dialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setFeedbackAction(null);
+        <FeedbackDialog
+          action={feedbackAction}
+          onCancel={() => setFeedbackAction(null)}
+          onConfirm={() => {
+            const saved = persist((previous) => ({
+              ...previous,
+              dismissed:
+                feedbackAction.kind === "reset"
+                  ? []
+                  : [...new Set([...previous.dismissed, feedbackAction.item.id])],
+            }));
+            if (saved) {
+              setFeedbackUndo(
+                feedbackAction.kind === "dismiss"
+                  ? { id: feedbackAction.item.id, title: feedbackAction.item.title }
+                  : null,
+              );
+              setFeedbackAction(null);
+            }
           }}
-        >
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>
-                {feedbackAction.kind === "reset"
-                  ? "Reset relevance feedback?"
-                  : "Mark as less relevant?"}
-              </DialogTitle>
-              <DialogDescription>
-                {feedbackAction.kind === "reset"
-                  ? "Clear all your Less relevant feedback and restore normal rankings. Your saved competitions, notes, plans, and preferences will stay unchanged."
-                  : `“${feedbackAction.item.title}” will move lower in relevance rankings, not be deleted. You can reverse this with Undo feedback on its card or Reset relevance feedback.`}
-              </DialogDescription>
-            </DialogHeader>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setFeedbackAction(null)}>
-                Cancel
-              </Button>
-              <Button
-                onClick={() => {
-                  const saved = persist((previous) => ({
-                    ...previous,
-                    dismissed:
-                      feedbackAction.kind === "reset"
-                        ? []
-                        : [...new Set([...previous.dismissed, feedbackAction.item.id])],
-                  }));
-                  if (saved) {
-                    setFeedbackUndo(
-                      feedbackAction.kind === "dismiss"
-                        ? { id: feedbackAction.item.id, title: feedbackAction.item.title }
-                        : null,
-                    );
-                    setFeedbackAction(null);
-                  }
-                }}
-              >
-                {feedbackAction.kind === "reset" ? "Reset feedback" : "Mark less relevant"}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        />
       )}
       {preferencesOpen && (
         <PreferencesDialog
@@ -1013,14 +509,12 @@ export function Dashboard({
           archived={!isActive(selected.item, now)}
           plan={workspace.participationPlans[selected.item.id]}
           onSavePlan={(plan) => savePlan(selected.item.id, plan)}
-          compared={comparisonIds.includes(selected.item.id)}
-          compareDisabled={
-            !comparisonIds.includes(selected.item.id) && comparisonIds.length >= comparisonLimit
-          }
-          onCompare={() => toggleComparison(selected.item.id)}
+          compared={comparison.includes(selected.item.id)}
+          compareDisabled={comparison.disabled(selected.item.id)}
+          onCompare={() => comparison.toggle(selected.item.id)}
           onAsk={canAsk(selected.item) ? () => openAssistant(selected.item) : undefined}
           onSave={() => toggleSaved(selected.item.id)}
-          onSaveNote={(note) => saveNote(selected.item.id, note)}
+          onSaveNote={(note) => persistence.saveNote(selected.item.id, note)}
           onEdit={
             selectedManual
               ? () => {
@@ -1055,28 +549,27 @@ export function Dashboard({
           }}
         />
       )}
+      {pickerOpen && (
+        <HelpMeChoose
+          initial={{
+            time: effort,
+            format,
+            goal: goal === "any" ? null : goal,
+          }}
+          active={effort !== "any" || format !== "any" || goal !== "any"}
+          onApply={(answers) => {
+            filters.applyPicker(answers);
+            setPickerOpen(false);
+          }}
+          onReset={() => {
+            filters.resetPicker();
+            setPickerOpen(false);
+          }}
+          onClose={() => setPickerOpen(false)}
+        />
+      )}
       {coverageOpen && (
-        <Dialog open onOpenChange={setCoverageOpen}>
-          <DialogContent className="coverage-dialog">
-            <DialogHeader>
-              <DialogTitle>
-                Source <span className="text-highlight">coverage</span>
-              </DialogTitle>
-              <DialogDescription>
-                What is connected, when it was checked, and what is missing.
-              </DialogDescription>
-            </DialogHeader>
-            <SourceCoverage sources={catalog.sources} now={now} expanded />
-            <p className="coverage-footer">
-              Failed sources retain their last successful snapshot. Verify deadlines and eligibility
-              on the official event page.{" "}
-              <a href="https://info.devpost.com/terms" target="_blank" rel="noopener noreferrer">
-                Devpost terms
-                <ArrowUpRight size={12} />
-              </a>
-            </p>
-          </DialogContent>
-        </Dialog>
+        <CoverageDialog sources={catalog.sources} now={now} onOpenChange={setCoverageOpen} />
       )}
     </div>
   );

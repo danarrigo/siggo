@@ -18,6 +18,7 @@ import {
   sourceIds,
   workspaceSchema,
 } from "./model";
+import { settleWithConcurrency } from "./concurrency";
 import { assistantCooldownSeconds, assistantDailyLimit } from "./assistant";
 import {
   acknowledgeDeadlineChanges as acknowledgeChanges,
@@ -25,6 +26,9 @@ import {
 } from "./saved-competitions";
 
 const enabledSourceIds = sourceDefinitions.map((source) => source.id);
+const workspaceConcurrency = 8;
+// Every workspace write bumps the version so optimistic updates detect any concurrent change.
+const nextVersion = sql`${workspaces.version} + 1`;
 
 export async function currentUser() {
   if (!authConfigured()) return null;
@@ -49,8 +53,23 @@ async function publicCatalog() {
   return catalog;
 }
 
+const readSnapshot = unstable_cache(
+  async () => {
+    const [snapshot] = await getDb()
+      .select({ data: catalogSnapshots.data })
+      .from(catalogSnapshots)
+      .where(eq(catalogSnapshots.id, "current"));
+    if (!snapshot) return null;
+    const { competitions, sources, updatedAt } = snapshot.data;
+    return { competitions, sources, updatedAt };
+  },
+  ["catalog-snapshot"],
+  { revalidate: 3600, tags: ["catalog"] },
+);
+
+// Page requests only read stored or cached data. Source collection belongs to /api/sync.
 export async function loadCatalog(): Promise<Catalog> {
-  if (localPreview() && process.env.SIGNAL_E2E === "1") {
+  if (localPreview() && process.env.SIGGO_E2E === "1") {
     const { readFile } = await import("node:fs/promises");
     return catalogForSources(
       JSON.parse(await readFile(`${process.cwd()}/tests/fixtures/catalog.json`, "utf8")),
@@ -58,20 +77,8 @@ export async function loadCatalog(): Promise<Catalog> {
     );
   }
   if (process.env.DATABASE_URL && authConfigured()) {
-    const [snapshot] = await getDb()
-      .select()
-      .from(catalogSnapshots)
-      .where(eq(catalogSnapshots.id, "current"));
-    if (
-      snapshot &&
-      sourceDefinitions.every((source) =>
-        snapshot.data.sources.some((status) => status.id === source.id),
-      )
-    ) {
-      const catalog = catalogForSources(snapshot.data, enabledSourceIds);
-      return catalog;
-    }
-    return refreshCatalog();
+    const snapshot = await readSnapshot();
+    if (snapshot) return catalogForSources(snapshot, enabledSourceIds);
   }
   return publicCatalog();
 }
@@ -104,6 +111,7 @@ export async function reserveAssistantRequest(userId: string) {
       target: workspaces.userId,
       set: {
         data: sql`jsonb_set(${workspaces.data}, '{assistantUsage}', jsonb_build_object('day', ${today}, 'count', case when ${day} = ${today} then ${count} + 1 else 1 end, 'lastRequestAt', ${seconds}))`,
+        version: nextVersion,
         updatedAt: new Date(),
       },
       setWhere: sql`(${day} is distinct from ${today} or ${count} < ${assistantDailyLimit}) and ${last} <= ${seconds} - ${assistantCooldownSeconds}`,
@@ -117,7 +125,6 @@ export async function refreshCatalog(): Promise<Catalog> {
   const [old] = await db.select().from(catalogSnapshots).where(eq(catalogSnapshots.id, "current"));
   const catalog = await collectCatalog(old?.data);
   // Preserve legacy bookmarks from the old snapshot before ended records disappear.
-  // If tracking fails, keep that public snapshot available for a safe retry.
   const trackingCatalog = {
     ...catalog,
     competitions: [...(old?.data.competitions ?? []), ...catalog.competitions],
@@ -126,7 +133,14 @@ export async function refreshCatalog(): Promise<Catalog> {
     .select({ userId: workspaces.userId })
     .from(workspaces)
     .where(sql`jsonb_array_length(coalesce(${workspaces.data}->'saved', '[]'::jsonb)) > 0`);
-  for (const owner of owners) await loadWorkspace(owner.userId, trackingCatalog);
+  const results = await settleWithConcurrency(owners, workspaceConcurrency, (owner) =>
+    loadWorkspace(owner.userId, trackingCatalog),
+  );
+  const failures = results.filter((result) => result.status === "rejected").length;
+  if (failures)
+    console.error(
+      `Saved-item tracking failed for ${failures} of ${owners.length} workspaces; the catalog was still published.`,
+    );
   const updatedAt = new Date(catalog.updatedAt);
   await db
     .insert(catalogSnapshots)
@@ -151,13 +165,8 @@ async function updateWorkspace(userId: string, update: (workspace: Workspace) =>
       ? await db
           .update(workspaces)
           // Preserve fields unknown to an older deployment still handling an in-flight request.
-          .set({ data: { ...stored.data, ...data }, updatedAt: new Date() })
-          .where(
-            and(
-              eq(workspaces.userId, userId),
-              sql`${workspaces.data} = ${JSON.stringify(stored.data)}::jsonb`,
-            ),
-          )
+          .set({ data: { ...stored.data, ...data }, version: nextVersion, updatedAt: new Date() })
+          .where(and(eq(workspaces.userId, userId), eq(workspaces.version, stored.version)))
           .returning({ userId: workspaces.userId })
       : await db
           .insert(workspaces)
@@ -218,6 +227,7 @@ export async function markWorkspaceVisited(userId: string) {
       target: workspaces.userId,
       set: {
         data: sql`jsonb_set(${workspaces.data}, '{lastVisitedAt}', to_jsonb(greatest(coalesce(${workspaces.data}->>'lastVisitedAt', ''), ${visitedAt})::text))`,
+        version: nextVersion,
         updatedAt: new Date(),
       },
     })
